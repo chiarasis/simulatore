@@ -13,15 +13,13 @@ import { topFaces, tracePolys, parts } from './mappa.js';
 // ── Colori ──────────────────────────────────────────────────────────────────────
 export const PALETTE = {
   calore: '#ff5a36',
-  rumore: '#b23a9c',
-  uccelli: '#3f6f4f',
-  aria: '#ff9ad5',
+  rumore: '#982268',
+  aria: '#ff9edf',
   lavoro: '#1597b3',
   crepe: '#3d3d3d',
-  traliccio: '#ffe23e',
+  traliccio: '#ffb300',
   tralicciCentro: '#d8f20c',
   contorno: '#ffe82e',
-  contornoB: '#d8f20c',
   flora: '#138a52',
 };
 
@@ -175,17 +173,28 @@ function contours(g, M) {
   return loops;
 }
 
-function chaikin(loop, it = 2) {
-  let p = loop;
-  for (let k = 0; k < it; k++) {
-    const q = [];
-    for (let i = 0; i < p.length; i++) {
-      const a = p[i], b = p[(i + 1) % p.length];
-      q.push([a[0] * 0.75 + b[0] * 0.25, a[1] * 0.75 + b[1] * 0.25], [a[0] * 0.25 + b[0] * 0.75, a[1] * 0.25 + b[1] * 0.75]);
+// Semplifica il contorno conservando gli spigoli.
+function simplifyLoop(loop, tolerance) {
+  const points = [...loop, loop[0]];
+  const keep = [points[0]];
+  function simplify(first, last) {
+    const [x, y] = points[first], [ex, ey] = points[last];
+    const dx = ex - x, dy = ey - y, length2 = dx * dx + dy * dy;
+    let split = -1, maxDistance = tolerance;
+    for (let i = first + 1; i < last; i++) {
+      const px = points[i][0] - x, py = points[i][1] - y;
+      const t = length2 ? clamp01((px * dx + py * dy) / length2) : 0;
+      const distance = Math.hypot(px - t * dx, py - t * dy);
+      if (distance > maxDistance) { split = i; maxDistance = distance; }
     }
-    p = q;
+    if (split !== -1) {
+      simplify(first, split);
+      keep.push(points[split]);
+      simplify(split, last);
+    }
   }
-  return p;
+  simplify(0, points.length - 1);
+  return keep.length >= 3 ? keep : loop;
 }
 
 // Punti a distanza costante lungo una polilinea (chiusa o aperta): [{p:[u,v], dir:[du,dv], s}]
@@ -227,21 +236,6 @@ function scatter(rand, r, ok, tries = 6000) {
     out.push(p);
   }
   return out;
-}
-
-// Rumore "a valore" liscio (per la nuvola delle emissioni)
-function valueNoise(seed) {
-  const h = (x, y) => {
-    let n = (x * 374761393 + y * 668265263 + seed * 1442695041) | 0;
-    n = Math.imul(n ^ (n >>> 13), 1274126177);
-    return ((n ^ (n >>> 16)) >>> 0) / 4294967296;
-  };
-  const s = (t) => t * t * (3 - 2 * t);
-  return (u, v) => {
-    const x0 = Math.floor(u), y0 = Math.floor(v), fx = s(u - x0), fy = s(v - y0);
-    const a = h(x0, y0), b = h(x0 + 1, y0), c = h(x0, y0 + 1), d = h(x0 + 1, y0 + 1);
-    return (a + (b - a) * fx) + ((c + (d - c) * fx) - (a + (b - a) * fx)) * fy;
-  };
 }
 
 // Ordine dentro ciascuna tacca: r = 0 per il più vicino al data center, 1 per il più lontano
@@ -291,8 +285,11 @@ class Layer {
       const a = this.ch(name), v = codes[name], g = `rgb(${v},${v},${v})`;
       a.beginPath(); path(a);
       if (style.fill) { a.fillStyle = g; a.fill(); }
-      a.strokeStyle = g; a.lineWidth = (style.stroke ? style.width : 0) + this.pad;
-      a.lineCap = style.cap || 'round'; a.lineJoin = 'round'; a.stroke();
+      const width = (style.stroke ? style.width : 0) + (style.pad ?? this.pad);
+      if (width > 0) {
+        a.strokeStyle = g; a.lineWidth = width;
+        a.lineCap = style.cap || 'round'; a.lineJoin = 'round'; a.stroke();
+      }
     }
   }
 }
@@ -338,6 +335,7 @@ export function buildEffects(m, N = 2048, traffic = null) {
     industrie: topFaces(m, 'INDUSTRIE'),
     cascine: topFaces(m, 'CASCINE'),
     strade: topFaces(m, 'STRADE'),
+    acqua: topFaces(m, /^(?:ACQUA|CORS[OI][ _]D[' _-]?ACQUA|FIUM[EI]|ROGGI[AE]|CANAL[EI]|NAVIGLI[O]?)(?:[._ -]|$)/i, { all: true }),
     reti: topFaces(m, 'RETI_ELETTRICHE', { all: true }),
     tralicci: topFaces(m, 'TRALICCI_ELETTRICITA'),
   };
@@ -353,7 +351,6 @@ export function buildEffects(m, N = 2048, traffic = null) {
   const campi = sampler(raster([F.campi], G), G);
   const parchi = sampler(raster([F.parchi], G), G);
   const builtMask = raster([F.case, F.scuole, F.industrie, F.cascine, F.dc, F.strade], G);
-  const built = sampler(builtMask, G);
   const builtNear = sampler(distance(builtMask, G), G, 1 / G);
 
   // ── Centro abitato: case raggruppate, contorno ────────────────────────────────
@@ -379,11 +376,10 @@ export function buildEffects(m, N = 2048, traffic = null) {
     for (let i = 0; i < G * G; i++) if (town[i] && areas[tl[i]] < 0.004 * G * G) town[i] = 0;
   }
   const inTown = sampler(town, G);
-  const townD = sampler(distance(town, G), G, 1 / G);
   let tx = 0, ty = 0, tn = 0;
   for (let i = 0; i < G * G; i++) if (town[i]) { tx += i % G; ty += (i / G) | 0; tn++; }
   const T = tn ? [(tx / tn + 0.5) / G, (ty / tn + 0.5) / G] : [0.62, 0.72];
-  const townLoops = contours(town, G).map((l) => chaikin(l, 3));
+  const townLoops = contours(town, G).map((l) => simplifyLoop(l, 0.0035));
 
   // ── Aree di calore e rumore (oggetti dell'OBJ) ────────────────────────────────
   const zones = (names) => {
@@ -397,118 +393,116 @@ export function buildEffects(m, N = 2048, traffic = null) {
   const calZ = zones([/^calore_?2$/i, /^calore_?3$/i, /^calore_?4$/i]);
   for (let i = 0; i < G * G; i++) if (dcD[i] < 0.045 * G) calZ[i] = 0; // tacca 0: solo attorno al sito
   const calore = sampler(calZ, G);
-  const rumore = sampler(zones([/^rumore_?2$/i, /^rumore_?3$/i, /^rumore_?4$/i]), G);
+  const noiseZones = zones([/^rumore_?2$/i, /^rumore_?3$/i, /^rumore_?4$/i]);
+  const rumore = sampler(noiseZones, G);
+  const noiseEdge = sampler(distance(noiseZones.map((k) => Number(k < 0)), G), G, 1 / G);
 
   const out = { origin: O, town: T, townLoops, N };
 
   // ════ SALUTE: rumore · calore · aria ════════════════════════════════════════
   {
-    const Lcal = new Layer(N), Lrum = new Layer(N), Laria = new Layer(N), Lbird = new Layer(N);
+    const Lcal = new Layer(N), Lrum = new Layer(N), Laria = new Layer(N);
     // calore: griglia di pallini, più grandi vicino al data center
-    const sp = 13 * f, items = [];
+    const heatRadiusFar = 3.75, heatRadiusExtra = 0.95;
+    const sp = 9 * f, items = [];
     for (let y = sp / 2; y < N; y += sp) for (let x = sp / 2; x < N; x += sp) {
       const u = x / N, v = y / N, k = calore(u, v);
       if (k < 0) continue;
       const d = dcd(u, v);
-      items.push({ k, d, x, y, rad: f * (2.0 + 3.6 * Math.max(0, 1 - d / 0.45)) });
+      items.push({ k, d, x, y, rad: f * (heatRadiusFar + heatRadiusExtra * clamp01(1 - d / 0.45)) });
     }
     order(items).forEach((it) => Lcal.draw((c) => { c.moveTo(it.x + it.rad, it.y); c.arc(it.x, it.y, it.rad, 0, TAU); },
-      { fill: PALETTE.calore }, { a: enc(it.k, it.r) }));
+      { fill: PALETTE.calore }, { a: enc(it.k, it.r * 0.92) }));
 
-    // rumore: onde concentriche attorno al data center, dentro le aree rumore2/3/4
-    const ring = [];
-    const cx = O[0] * N, cy = O[1] * N;
-    for (let rho = 9 * f; rho < 1.5 * N; rho += 10 * f) {
-      const n = Math.max(6, Math.ceil((TAU * rho) / (15 * f)));
-      for (let i = 0; i < n; i++) {
-        const a0 = (i / n) * TAU, am = a0 + TAU / n / 2;
-        const u = (cx + Math.cos(am) * rho) / N, v = (cy + Math.sin(am) * rho) / N;
-        if (u < 0 || v < 0 || u > 1 || v > 1) continue;
+    // Tratteggio viola inclinato, più spesso vicino al data center.
+    const angle = Math.PI / 6, dx = Math.cos(angle), dy = -Math.sin(angle);
+    const noiseStrokeFar = 3.7, noiseStrokeExtra = 9.2;
+    const hatches = [], step = 4 * f;
+    for (let offset = -N; offset < N; offset += 11 * f) {
+      for (let t = -N; t < N; t += step) {
+        const x = N / 2 + t * dx - offset * dy, y = N / 2 + t * dy + offset * dx;
+        const u = x / N, v = y / N;
+        if (u < 0 || u > 1 || v < 0 || v > 1) continue;
         const k = rumore(u, v);
         if (k < 1) continue;
-        ring.push({ k, d: dcd(u, v), rho, a0, a1: a0 + (TAU / n) * 0.72 });
+        const d = dcd(u, v);
+        const proximity = clamp01(1 - d / 0.24);
+        const strength = proximity ** 2 * clamp01(noiseEdge(u, v) / 0.024);
+        hatches.push({ k, d, x, y, width: (noiseStrokeFar + noiseStrokeExtra * strength) * f });
       }
     }
-    order(ring).forEach((it) => Lrum.draw((c) => { c.moveTo(cx + Math.cos(it.a0) * it.rho, cy + Math.sin(it.a0) * it.rho); c.arc(cx, cy, it.rho, it.a0, it.a1); },
-      { stroke: PALETTE.rumore, width: 2.4 * f, cap: 'butt' }, { a: enc(it.k, it.r) }));
+    order(hatches).forEach((h) => Lrum.draw((c) => {
+      const half = step * 0.52;
+      c.moveTo(h.x - half * dx, h.y - half * dy);
+      c.lineTo(h.x + half * dx, h.y + half * dy);
+    }, { stroke: PALETTE.rumore, width: h.width, cap: 'butt' }, { a: enc(h.k, h.r * 0.92) }));
 
-    // uccellini (tacca 0): spariscono quando arriva il rumore
-    const birds = scatter(R, 0.045, (u, v) => rumore(u, v) >= 1 && !built(u, v) && dcd(u, v) > 0.01)
-      .map(([u, v]) => ({ u, v, k: 0, d: dcd(u, v), kd: 1 }));
-    order(birds); order(birds, 'kd', 'd', 'rd');
-    birds.forEach((b) => {
-      const x = b.u * N, y = b.v * N, w = 20 * f, h = 13 * f;
-      Lbird.draw((c) => {
-        c.moveTo(x - w, y); c.quadraticCurveTo(x - w * 0.5, y - h, x, y);
-        c.quadraticCurveTo(x + w * 0.5, y - h, x + w, y);
-      }, { stroke: PALETTE.uccelli, width: 4 * f }, { a: enc(0, b.r), d: enc(1, b.rd) });
+    // Emissioni: gruppetti distanziati e quadratini isolati lungo la nube.
+    const airRandom = rng(7315);
+    const du = T[0] - O[0], dv = T[1] - O[1], length = Math.hypot(du, dv) || 1;
+    const plume = (u, v) => {
+      const x = u - O[0], y = v - O[1];
+      const t = (x * du + y * dv) / (length * length);
+      const w = Math.abs(x * dv - y * du) / length;
+      return dcd(u, v) < 0.055 || (t > 0 && t < 1.25 && w < 0.045 + 0.095 * t);
+    };
+    const squareSize = 24 * f;
+    const centers = scatter(airRandom, 0.037, (u, v) => dcd(u, v) < 0.065);
+    const satellites = scatter(airRandom, 0.041, (u, v) => plume(u, v) && dcd(u, v) >= 0.065);
+    const clusters = [];
+    const neighbors = [[-1, 0], [1, 0], [0, -1], [0, 1]];
+    const addCluster = (u, v, count, k) => {
+      const seed = Math.round(airRandom() * 250);
+      const cells = [[0, 0]];
+      const used = new Set(['0,0']);
+      const frontier = new Map(neighbors.map(([x, y]) => [`${x},${y}`, [x, y]]));
+      while (cells.length < count) {
+        const options = [...frontier];
+        const [key, [x, y]] = options[Math.floor(airRandom() * options.length)];
+        frontier.delete(key);
+        used.add(key);
+        cells.push([x, y]);
+        for (const [dx, dy] of neighbors) {
+          const nx = x + dx, ny = y + dy, adjacent = `${nx},${ny}`;
+          if (!used.has(adjacent)) frontier.set(adjacent, [nx, ny]);
+        }
+      }
+      // Una griglia comune fa combaciare anche i quadratini di gruppi vicini.
+      const cx = Math.round(u * N / squareSize), cy = Math.round(v * N / squareSize);
+      clusters.push({ cells: cells.map(([x, y]) => [(cx + x) * squareSize, (cy + y) * squareSize]),
+        k, d: dcd(u, v), seed });
+    };
+    addCluster(O[0], O[1], 48, 1);
+    centers.forEach(([u, v]) => addCluster(u, v, 9 + Math.floor(airRandom() * 15), 2));
+    satellites.forEach(([u, v]) => {
+      const d = dcd(u, v);
+      addCluster(u, v, 1 + Math.floor(airRandom() * (d < 0.24 ? 7 : 4)), d < 0.24 ? 2 : 3);
     });
+    order(clusters).sort((a, b) => b.k - a.k).forEach((cluster) => Laria.draw((c) => {
+      cluster.cells.forEach(([x, y]) => c.rect(x - squareSize / 2, y - squareSize / 2, squareSize, squareSize));
+    }, { fill: PALETTE.aria }, { a: enc(cluster.k, cluster.r * 0.92), s: cluster.seed }));
 
-    // aria: nuvola di quadratini che va dal data center verso il paese
-    const noise = valueNoise(7);
-    const dir = [T[0] - O[0], T[1] - O[1]], L = Math.hypot(dir[0], dir[1]);
-    dir[0] /= L; dir[1] /= L;
-    const sq = 22 * f, cells = [];
-    const schools = F.scuole.map((p) => p.reduce((s, q) => [s[0] + q[0] / p.length, s[1] + q[1] / p.length], [0, 0]));
-    for (let y = 0; y < N; y += sq) for (let x = 0; x < N; x += sq) {
-      const u = (x + sq / 2) / N, v = (y + sq / 2) / N;
-      const px = u - O[0], py = v - O[1];
-      const t = (px * dir[0] + py * dir[1]) / L, w = Math.abs(px * dir[1] - py * dir[0]);
-      const tt = Math.max(0, t);
-      let plume = t > -0.25 && t < 1.35 ? Math.exp(-((w / (0.04 + 0.1 * tt)) ** 2)) * (1 - 0.3 * Math.min(tt, 1)) : 0;
-      plume = Math.max(plume, Math.exp(-((dcd(u, v) / 0.06) ** 2)));
-      const nz = noise(u * 14, v * 14) * 0.6 + noise(u * 31, v * 31) * 0.4;
-      const F2 = plume * (0.5 + 0.5 * R()) + nz * 0.3 - 0.06;
-      let k = F2 > 0.78 ? 1 : F2 > 0.55 ? 2 : F2 > 0.38 ? 3 : null;
-      if (k == null && schools.some((s) => Math.hypot(s[0] - u, s[1] - v) < 0.035) && nz > 0.35) k = 3; // bambini
-      if (k == null) continue;
-      cells.push({ x, y, k, d: Math.hypot(px, py), seed: Math.round(R() * 250) });
-    }
-    order(cells).forEach((c0) => Laria.draw((c) => c.rect(c0.x + sq * 0.04, c0.y + sq * 0.04, sq * 0.92, sq * 0.92),
-      { fill: PALETTE.aria }, { a: enc(c0.k, c0.r), s: c0.seed }));
-
-    out.salute = finish(N, [Lcal, Lrum, Laria, Lbird],
-      [[Lcal, 'a'], [Lrum, 'a'], [Laria, 'a'], [Lbird, 'a']],
-      [null, null, [Laria, 's'], [Lbird, 'd']]);
+    out.salute = finish(N, [Lcal, Lrum, Laria, null],
+      [[Lcal, 'a'], [Lrum, 'a'], [Laria, 'a'], null],
+      [null, null, [Laria, 's'], null]);
   }
 
   // ════ ECONOMIA: lavoro · traffico · valore delle case ═══════════════════════
   {
-    const Lcase = new Layer(N), Lslit = new Layer(N), Llav = new Layer(N), Lsegni = new Layer(N);
-    // case: colore del valore (tinta nello shader)
-    const hs = F.case.map((p) => {
-      const c = p.reduce((s, q) => [s[0] + q[0] / p.length, s[1] + q[1] / p.length], [0, 0]);
-      return { p, k: 0, d: dcd(c[0], c[1]) };
-    });
-    order(hs).forEach((h) => Lcase.draw((c) => tracePolys(c, [h.p], N), { fill: '#ffffff' }, { a: enc(0, h.r) }));
+    const Ltown = new Layer(N), Llav = new Layer(N), Lsegni = new Layer(N);
+    // La maschera del centro abitato ritaglia i rombi disegnati nello shader.
+    Ltown.draw((c) => tracePolys(c, townLoops, N), { fill: '#fff' }, {});
 
-    // fessure: le case perdono valore (prima le vicine, poi tutte)
-    const HM = Math.min(N, 1024);
-    const hm = sampler(raster([F.case], HM), HM);
-    const sx = 6 * f, sy = 13 * f, slits = [];
-    for (let y = 0, row = 0; y < N; y += sy, row++) for (let x = (row % 2) * sx / 2; x < N; x += sx) {
-      const u = x / N, v = (y + 4 * f) / N;
-      if (!hm(u, v)) continue;
-      const d = dcd(u, v);
-      slits.push({ x, y, d, k: d < 0.28 ? 2 : 3 });
-    }
-    order(slits).forEach((s) => Lslit.draw((c) => c.rect(s.x - 1 * f, s.y, 2 * f, 8 * f), { fill: '#ffffff' }, { a: enc(s.k, s.r) }));
-
-    // posti di lavoro: cerchi nel paese, diminuiscono
-    const jobs = scatter(R, 0.034, (u, v) => inTown(u, v) && hm(u, v)).map(([u, v]) => {
+    // Posti di lavoro sul sito e nelle immediate vicinanze.
+    const jobs = scatter(R, 0.019, (u, v) => dcd(u, v) < 0.036, 12000).map(([u, v]) => {
       const q = R();
-      return { u, v, k: 0, d: dcd(u, v), kd: q < 0.45 ? 1 : q < 0.82 ? 2 : 3, rnd: R(), seed: Math.round(R() * 250) };
+      return { u, v, k: 0, d: dcd(u, v), kd: q < 0.35 ? 1 : q < 0.68 ? 2 : q < 0.90 ? 3 : null, rnd: R() };
     });
     order(jobs); order(jobs, 'kd', 'rnd', 'rd');
     jobs.forEach((j) => {
-      const x = j.u * N, y = j.v * N, r = 15 * f;
-      Llav.draw((c) => { c.moveTo(x + r, y); c.arc(x, y, r, 0, TAU); },
-        { stroke: PALETTE.lavoro, width: 4.5 * f }, { a: enc(0, j.r), d: enc(j.kd, j.rd), s: j.seed });
-      if (j.kd >= 2) { // tacca 3: i posti tolti restano segnati con una ×
-        const s = 10 * f;
-        Lsegni.draw((c) => { c.moveTo(x - s, y - s); c.lineTo(x + s, y + s); c.moveTo(x + s, y - s); c.lineTo(x - s, y + s); },
-          { stroke: PALETTE.lavoro, width: 4 * f }, { a: enc(3, j.rnd) });
-      }
+      const x = j.u * N, y = j.v * N, r = 12 * f;
+      Llav.draw((c) => c.arc(x, y, r, 0, TAU),
+        { fill: '#fff', stroke: PALETTE.lavoro, width: 6 * f }, { a: enc(0, j.r), d: enc(j.kd, j.rd) });
     });
 
     // strade rovinate dai camion (crepe lungo i percorsi del traffico)
@@ -530,51 +524,56 @@ export function buildEffects(m, N = 2048, traffic = null) {
         }, { stroke: PALETTE.crepe, width: 2.8 * f }, { a: enc(q.k, q.r) });
       });
     }
-    out.economia = finish(N, [Lcase, Lslit, Llav, Lsegni],
-      [[Lcase, 'a'], [Lslit, 'a'], [Llav, 'a'], [Lsegni, 'a']],
-      [[Llav, 'd'], [Llav, 's'], null, null]);
+    out.economia = finish(N, [Ltown, null, Llav, Lsegni],
+      [null, null, [Llav, 'a'], [Lsegni, 'a']],
+      [[Llav, 'd'], null, null, null]);
   }
 
   // ════ ENERGIA: corrente in casa · bollette · tralicci ══════════════════════
   {
     const Lbol = new Layer(N), Lcont = new Layer(N), Ltr = new Layer(N);
-    // bollette: case gialle, dal chiaro allo scuro (tinta nello shader)
-    const hs = F.case.map((p) => {
-      const c = p.reduce((s, q) => [s[0] + q[0] / p.length, s[1] + q[1] / p.length], [0, 0]);
-      return { p, k: 0, d: dcd(c[0], c[1]), seed: Math.round(R() * 250) };
-    });
-    order(hs).forEach((h) => Lbol.draw((c) => tracePolys(c, [h.p], N), { fill: '#ffffff' }, { a: enc(0, h.r), s: h.seed }));
+    // Un ordine casuale e stabile per ogni edificio.
+    const billRandom = rng(9182);
+    for (const house of parts(m, 'ABITAZIONI', { withFaces: true })) {
+      const rank = billRandom();
+      Lbol.draw((c) => tracePolys(c, house.faces, N), { fill: '#fff', stroke: '#fff', width: 2.1 * f, pad: 0 },
+        { a: enc(0, rank * 0.92), s: Math.round(rank * 255) });
+    }
 
-    // corrente in casa: contorno del centro abitato a crocette (come i tralicci)
-    const step = 7 * f / N;
+    // Contorno continuo, spesso e spigoloso.
     townLoops.forEach((loop) => {
-      // parte dal punto più vicino al data center
-      let best = 0, bd = Infinity;
-      loop.forEach((p, i) => { const d = Math.hypot(p[0] - O[0], p[1] - O[1]); if (d < bd) { bd = d; best = i; } });
-      const ring = [...loop.slice(best), ...loop.slice(0, best)];
-      const { pts, length } = resample(ring, step, true);
-      let seed = 0, seg = -1;
-      pts.forEach((q, i) => {
-        const sg = Math.floor(q.s / 0.045);
-        if (sg !== seg) { seg = sg; seed = Math.round(R() * 250); }
-        const x = q.p[0] * N, y = q.p[1] * N, s = 3.6 * f;
-        Lcont.draw((c) => { c.moveTo(x - s, y - s); c.lineTo(x + s, y + s); c.moveTo(x + s, y - s); c.lineTo(x - s, y + s); },
-          { stroke: i % 2 ? PALETTE.contorno : PALETTE.contornoB, width: 2.6 * f }, { a: enc(0, q.s / length), s: seed });
+      let best = 0, nearest = Infinity;
+      loop.forEach(([u, v], i) => {
+        const d = dcd(u, v);
+        if (d < nearest) { nearest = d; best = i; }
       });
+      const ring = [...loop.slice(best), ...loop.slice(0, best)];
+      const edges = ring.map((a, i) => {
+        const b = ring[(i + 1) % ring.length];
+        return { a, b, length: Math.hypot(b[0] - a[0], b[1] - a[1]) };
+      });
+      const length = edges.reduce((total, edge) => total + edge.length, 0);
+      let offset = 0;
+      for (const edge of edges) {
+        const { a, b } = edge;
+        const segments = Math.max(1, Math.ceil(edge.length / 0.006));
+        for (let i = 0; i < segments; i++) {
+          const start = i / segments, end = (i + 1) / segments;
+          const distance = offset + edge.length * start;
+          const seed = Math.floor(distance / 0.045) * 37 % 251;
+          Lcont.draw((c) => {
+            c.moveTo((a[0] + (b[0] - a[0]) * start) * N, (a[1] + (b[1] - a[1]) * start) * N);
+            c.lineTo((a[0] + (b[0] - a[0]) * end) * N, (a[1] + (b[1] - a[1]) * end) * N);
+          }, { stroke: PALETTE.contorno, width: 12 * f }, { a: enc(0, 0.92 * distance / length), s: seed });
+        }
+        offset += edge.length;
+      }
     });
 
     // tralicci
-    const RM = 512;
-    const retiD = sampler(distance(raster([F.reti], RM), RM), RM, 1 / RM);
     const pyl = parts(m, 'TRALICCI_ELETTRICITA');
     const chainParts = pyl.filter((p) => Math.max(p.box[2] - p.box[0], p.box[3] - p.box[1]) > 0.06);
     const singles = pyl.filter((p) => !chainParts.includes(p)).map((p) => p.c);
-    const stageAt = (u, v) => {
-      const d = dcd(u, v);
-      if (d < 0.17) return 1;
-      if (d < 0.36 || townD(u, v) < 0.1) return 2;
-      return 3;
-    };
     const items = [];
     const crossAt = (u, v, k, d = dcd(u, v)) => items.push({ type: 'x', u, v, k, d });
     const chainAt = (a, b, k) => {
@@ -583,14 +582,13 @@ export function buildEffects(m, N = 2048, traffic = null) {
       for (let i = 0; i < n; i++) {
         const p0 = [a[0] + (b[0] - a[0]) * i / n, a[1] + (b[1] - a[1]) * i / n];
         const p1 = [a[0] + (b[0] - a[0]) * (i + 1) / n, a[1] + (b[1] - a[1]) * (i + 1) / n];
-        const kk = k ?? stageAt((p0[0] + p1[0]) / 2, (p0[1] + p1[1]) / 2);
-        items.push({ type: 'c', a: p0, b: p1, k: kk, d: dcd((p0[0] + p1[0]) / 2, (p0[1] + p1[1]) / 2) });
+        items.push({ type: 'c', a: p0, b: p1, k, d: dcd((p0[0] + p1[0]) / 2, (p0[1] + p1[1]) / 2) });
       }
     };
     const line = (pts, k, spacing = 0.05, fromStart = true) => {
       for (let i = 1; i < pts.length; i++) chainAt(pts[i - 1], pts[i], k);
       const { pts: q } = resample(pts, spacing, false);
-      q.forEach((p, i) => { if (i || fromStart) crossAt(p.p[0], p.p[1], k ?? stageAt(p.p[0], p.p[1])); });
+      q.forEach((p, i) => { if (i || fromStart) crossAt(p.p[0], p.p[1], k); });
     };
 
     // 1 · la linea fitta vicino al data center (tacca 0)
@@ -608,35 +606,36 @@ export function buildEffects(m, N = 2048, traffic = null) {
       line([a, b], 0, 0.0213);
     });
 
-    // 2–4 · tralicci esistenti e linee tra di loro (segue le reti elettriche dell'OBJ)
-    singles.forEach(([u, v]) => crossAt(u, v, stageAt(u, v)));
-    for (let i = 0; i < singles.length; i++) for (let j = i + 1; j < singles.length; j++) {
-      const a = singles[i], b = singles[j], L = Math.hypot(b[0] - a[0], b[1] - a[1]);
-      if (L > 0.17) continue;
-      let hit = 0;
-      for (let t = 1; t < 10; t++) if (retiD(a[0] + (b[0] - a[0]) * t / 10, a[1] + (b[1] - a[1]) * t / 10) < 0.006) hit++;
-      if (hit < 8) continue;
-      chainAt(a, b);
-      for (const t of [1 / 3, 2 / 3]) { // nuovi tralicci tra quelli esistenti
-        const u = a[0] + (b[0] - a[0]) * t, v = a[1] + (b[1] - a[1]) * t;
-        crossAt(u, v, stageAt(u, v));
+    // Dorsali esistenti, presenti dal primo scenario.
+    singles.forEach(([u, v]) => crossAt(u, v, 0));
+    for (const network of parts(m, 'RETI_ELETTRICHE')) {
+      const [left, top, right, bottom] = network.box;
+      const axis = right - left >= bottom - top ? 0 : 1;
+      const towers = singles.filter(([u, v]) => network.pts.some(([x, y]) => Math.hypot(x - u, y - v) < 0.015));
+      towers.sort((a, b) => a[axis] - b[axis]);
+      for (let i = 1; i < towers.length; i++) {
+        const a = towers[i - 1], b = towers[i];
+        chainAt(a, b, 0);
+        for (const t of [1 / 3, 2 / 3]) {
+          crossAt(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, 0);
+        }
       }
     }
     // nuove linee: prima attorno al data center, poi verso il paese, poi su tutto il comune
     NEW_LINES.forEach(({ k, pts }) => line(pts, k, 0.045, false));
 
-    order(items).forEach((it) => {
-      const code = { a: enc(it.k, it.r) };
+    order(items).sort((a, b) => b.k - a.k).forEach((it) => {
+      const code = { a: enc(it.k, it.r * 0.92) };
       if (it.type === 'x') {
-        const x = it.u * N, y = it.v * N, s = 9 * f, o = 5 * f;
+        const x = it.u * N, y = it.v * N, s = 12 * f, o = 6 * f;
         Ltr.draw((c) => { for (const [ax, ay] of [[-o, -o], [o, o], [-o, o], [o, -o]]) diamond(c, x + ax, y + ay, s); }, { fill: PALETTE.traliccio }, code);
-        Ltr.draw((c) => diamond(c, x, y, 8 * f), { fill: PALETTE.tralicciCentro }, code);
+        Ltr.draw((c) => diamond(c, x, y, 10 * f), { fill: PALETTE.tralicciCentro }, code);
       } else {
         const ax = it.a[0] * N, ay = it.a[1] * N, bx = it.b[0] * N, by = it.b[1] * N;
         const L = Math.hypot(bx - ax, by - ay), n = Math.max(1, Math.round(L / (4.5 * f)));
         for (const col of [0, 1]) {
           Ltr.draw((c) => {
-            for (let i = col; i <= n; i += 2) diamond(c, ax + (bx - ax) * i / n, ay + (by - ay) * i / n, 3.4 * f);
+            for (let i = col; i <= n; i += 2) diamond(c, ax + (bx - ax) * i / n, ay + (by - ay) * i / n, 5 * f);
           }, { fill: col ? PALETTE.traliccio : PALETTE.tralicciCentro }, code);
         }
       }
@@ -649,20 +648,22 @@ export function buildEffects(m, N = 2048, traffic = null) {
   // ════ AMBIENTE: suolo · animali e piante · acqua sotto terra ════════════════
   {
     const Lfal = new Layer(N), Lsuo = new Layer(N), Lflo = new Layer(N);
-    // acqua sotto terra: onde azzurre ovunque; si inquinano dal data center verso il comune
-    const wx = 28 * f, wy = 18 * f, waves = [];
-    for (let y = wy / 2, row = 0; y < N; y += wy, row++) for (let x = (row % 2) * wx / 2 + wx / 4; x < N; x += wx) {
-      const u = x / N, v = y / N;
-      if (builtNear(u, v) < 0.004) continue;
-      const d = dcd(u, v);
-      waves.push({ x, y, k: 0, d, kb: d < 0.1 ? 1 : (campi(u, v) && d < 0.5) ? 2 : 3 });
+    // Preferisci i corsi d'acqua dell'OBJ. In loro assenza usa i tracciati della reference.
+    const waterCode = { water: 0 };
+    if (F.acqua.length) {
+      Lfal.draw((c) => tracePolys(c, F.acqua, N), { fill: '#fff', pad: 0 }, waterCode);
+    } else {
+      for (const path of WATER_REFERENCE) {
+        Lfal.draw((c) => {
+          c.moveTo(path[0][0] * N, path[0][1] * N);
+          for (let i = 1; i < path.length - 1; i++) {
+            const [u, v] = path[i], [nextU, nextV] = path[i + 1];
+            c.quadraticCurveTo(u * N, v * N, (u + nextU) * N / 2, (v + nextV) * N / 2);
+          }
+          c.lineTo(path.at(-1)[0] * N, path.at(-1)[1] * N);
+        }, { stroke: '#fff', width: N * 0.016 }, waterCode);
+      }
     }
-    order(waves); order(waves, 'kb', 'd', 'rb');
-    waves.forEach((w) => {
-      const s = 6 * f, h = 3.6 * f;
-      Lfal.draw((c) => { c.moveTo(w.x - s, w.y); c.quadraticCurveTo(w.x - s / 2, w.y - h, w.x, w.y); c.quadraticCurveTo(w.x + s / 2, w.y + h, w.x + s, w.y); },
-        { stroke: '#ffffff', width: 2.4 * f }, { a: enc(0, w.r), b: enc(w.kb, w.rb) });
-    });
     // pozzi (cascine)
     // un pozzo per cascina: gli edifici vicini sono la stessa cascina
     const farms = [];
@@ -682,16 +683,29 @@ export function buildEffects(m, N = 2048, traffic = null) {
       Lfal.draw((c) => { c.moveTo(x + 3.5 * f, y); c.arc(x, y, 3.5 * f, 0, TAU); }, { fill: '#ffffff' }, code);
     });
 
-    // suolo: quadratini verdi sui campi, che diventano cemento
-    const cs = 12 * f, sqs = [];
-    for (let y = 0; y < N; y += cs) for (let x = 0; x < N; x += cs) {
-      const u = (x + cs / 2) / N, v = (y + cs / 2) / N, d = dcd(u, v);
-      if (campi(u, v) && d < 0.42) sqs.push({ x, y, k: 0, d, kb: d < 0.035 ? 1 : d < 0.16 ? 2 : 3, kx: null });
-      else if (!campi(u, v) && builtNear(u, v) > 0.008 && d > 0.006 && d < 0.07 && !inTown(u, v)) sqs.push({ x, y, k: 0, d, kb: null, kx: 1 }); // verde di compensazione
-    }
-    order(sqs); order(sqs, 'kb', 'd', 'rb'); order(sqs, 'kx', 'd', 'rx');
-    sqs.forEach((s) => Lsuo.draw((c) => c.rect(s.x + 1.5 * f, s.y + 1.5 * f, 9 * f, 9 * f), { fill: '#ffffff' },
-      { a: enc(0, s.r), b: enc(s.kb, s.rb), x: enc(s.kx, s.rx) }));
+    // Rete continua ritagliata sulle singole parcelle dell'OBJ.
+    const tile = makeCanvas(Math.round(13 * f));
+    const grid = tile.getContext('2d');
+    const meshSize = tile.width;
+    grid.fillStyle = 'rgba(255,255,255,0.22)';
+    grid.fillRect(0, 0, meshSize, meshSize);
+    grid.fillStyle = '#fff';
+    grid.fillRect(0, 0, meshSize, 1.8 * f);
+    grid.fillRect(0, 0, 1.8 * f, meshSize);
+    const mesh = Lsuo.x.createPattern(tile, 'repeat');
+    const fields = parts(m, 'CAMPI', { withFaces: true }).filter((field) => field.faces.length);
+    fields.forEach((field) => {
+      field.distance = Math.min(...field.pts.map(([u, v]) => dcd(u, v)));
+    });
+    fields.sort((a, b) => a.distance - b.distance);
+    fields.forEach((field, i) => {
+      // Le soglie sono distribuite all'interno dei tre passaggi dello slider.
+      const share = (i + 0.5) / fields.length;
+      const start = share < 0.23 ? share / 0.23 :
+        share < 0.56 ? 1 + (share - 0.23) / 0.33 : 2 + (share - 0.56) / 0.44;
+      const threshold = Math.round((0.04 + start * 0.94) / 3 * 255);
+      Lsuo.draw((c) => tracePolys(c, field.faces, N), { fill: mesh, pad: 0 }, { b: threshold });
+    });
 
     // animali e piante: cerchi verdi che si allontanano e spariscono
     const wild = (u, v) => (campi(u, v) || parchi(u, v)) && builtNear(u, v) > 0.006;
@@ -709,12 +723,12 @@ export function buildEffects(m, N = 2048, traffic = null) {
     order(fl); order(fl, 'kd', 'd', 'rd');
     fl.forEach((p) => {
       const x = p.u * N, y = p.v * N, r = 13 * f;
-      Lflo.draw((c) => { c.moveTo(x + r, y); c.arc(x, y, r, 0, TAU); }, { stroke: PALETTE.flora, width: 4 * f },
+      Lflo.draw((c) => { c.moveTo(x + r, y); c.arc(x, y, r, 0, TAU); }, { fill: '#fff', stroke: PALETTE.flora, width: 6 * f },
         { a: enc(p.k, p.r), d: enc(p.kd, p.rd) });
     });
 
     out.ambiente = finish(N, [Lfal, Lsuo, Lflo, null],
-      [[Lfal, 'a'], [Lsuo, 'a'], [Lflo, 'a'], [Lsuo, 'x']],
+      [[Lfal, 'a'], null, [Lflo, 'a'], [Lfal, 'water']],
       [[Lfal, 'b'], [Lsuo, 'b'], [Lflo, 'd'], null]);
   }
 
@@ -735,17 +749,38 @@ export function strip(fx) {
   return fx;
 }
 
+// Tracciati indicativi ricavati dalla reference, in coordinate normalizzate.
+const WATER_REFERENCE = [
+  [[-0.02, 0.38], [0.02, 0.37], [0.04, 0.392], [0.055, 0.36], [0.075, 0.384],
+    [0.10, 0.353], [0.128, 0.394], [0.147, 0.371], [0.18, 0.375], [0.167, 0.41],
+    [0.20, 0.428], [0.205, 0.45], [0.25, 0.449], [0.266, 0.493], [0.289, 0.505],
+    [0.287, 0.53], [0.323, 0.57], [0.348, 0.646], [0.383, 0.652], [0.398, 0.68],
+    [0.432, 0.699], [0.451, 0.76], [0.482, 0.764], [0.52, 0.742], [0.548, 0.759],
+    [0.596, 0.768], [0.613, 0.793], [0.645, 0.795], [0.668, 0.819], [0.70, 0.771],
+    [0.713, 0.797], [0.738, 0.831], [0.773, 0.834], [0.814, 0.803], [0.844, 0.816],
+    [0.818, 0.788], [0.858, 0.757], [0.891, 0.775], [0.858, 0.809], [0.892, 0.812],
+    [0.903, 0.776], [0.934, 0.8], [0.967, 0.793], [1.02, 0.807]],
+  [[0.573, -0.018], [0.583, 0.032], [0.601, 0.044], [0.593, 0.061], [0.619, 0.071],
+    [0.605, 0.106], [0.642, 0.082], [0.625, 0.136], [0.661, 0.154], [0.687, 0.164],
+    [0.68, 0.183], [0.705, 0.209], [0.759, 0.215], [0.752, 0.249], [0.755, 0.277],
+    [0.806, 0.327], [0.765, 0.344], [0.775, 0.369], [0.798, 0.365], [0.797, 0.397],
+    [0.821, 0.417], [0.797, 0.434], [0.828, 0.459], [0.81, 0.465], [0.825, 0.494],
+    [0.788, 0.518], [0.819, 0.517], [0.791, 0.558], [0.817, 0.554], [0.818, 0.592],
+    [0.837, 0.603], [0.877, 0.598], [0.895, 0.63], [0.917, 0.635], [0.916, 0.662],
+    [0.951, 0.702], [1.02, 0.735]],
+];
+
 // Nuove linee elettriche (coordinate 0–1 sulla tavola) e tacca in cui compaiono
 const NEW_LINES = [
-  { k: 1, pts: [[0.51, 0.2], [0.6, 0.15]] },
-  { k: 1, pts: [[0.5, 0.29], [0.62, 0.33]] },
+  { k: 1, pts: [[0.575, 0.105], [0.6, 0.15], [0.51, 0.2]] },
+  { k: 1, pts: [[0.681, 0.181], [0.62, 0.33], [0.5, 0.29]] },
   { k: 2, pts: [[0.62, 0.33], [0.7, 0.5]] },
-  { k: 2, pts: [[0.47, 0.31], [0.52, 0.46]] },
+  { k: 2, pts: [[0.5, 0.29], [0.47, 0.31], [0.52, 0.46]] },
   { k: 2, pts: [[0.776, 0.261], [0.8, 0.48]] },
   { k: 3, pts: [[0.137, 0.482], [0.42, 0.6]] },
   { k: 3, pts: [[0.126, 0.58], [0.3, 0.92]] },
-  { k: 3, pts: [[0.88, 0.6], [0.99, 0.82]] },
-  { k: 3, pts: [[0.6, 0.99], [0.42, 0.86]] },
+  { k: 3, pts: [[0.8, 0.48], [0.88, 0.6], [0.99, 0.82]] },
+  { k: 3, pts: [[0.3, 0.92], [0.42, 0.86], [0.6, 0.99]] },
 ];
 
 // ── Mappa di base (mini-mappa del pannello) ─────────────────────────────────────

@@ -74,3 +74,10 @@ html, body { margin: 0; height: 100%; background: var(--paper); overflow: hidden
 .cat .solo { position: absolute; right: 67px; top: 4px; height: 26px; padding: 0 10px; border: 1.5px solid var(--ink); background: transparent;
   font: 400 14px 'Eiffel', sans-serif; letter-spacing: .06em; text-transform: uppercase; color: var(--ink); cursor: pointer; }
 .cat.solo-on .solo { background: var(--red); border-color: var(--red); color: #fff; }
+
+.split-effects { position: absolute; left: 728px; top: 706px; width: 225px; height: 70px; font-size: 24px; }
+.split-effects:disabled { opacity: 0.45; }
+#projection-links { border: 2px solid var(--ink); background: var(--paper); color: var(--ink); padding: 24px; }
+#projection-links ul { padding-left: 20px; }
+#projection-links li { margin-block: 8px; }
+#projection-links a { color: var(--ink); }

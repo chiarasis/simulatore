@@ -12,7 +12,7 @@ export const CATEGORIES = {
     effects: ['Rumore', 'Calore', 'Aria'],
     scenarios: [
       { title: 'Come vicino a tutti gli altri stabilimenti industriali',
-        bullets: ['Si sentono ancora gli uccellini', 'Il calore si disperde senza toccare il paese', 'L’aria resta come oggi'] },
+        bullets: ['Il rumore di fondo resta come oggi', 'Il calore si disperde senza toccare il paese', 'L’aria resta come oggi'] },
       { title: 'Ci sarà qualche fastidio, ma solo ogni tanto',
         bullets: ['Ogni tanto si sentirà un ronzio', 'D’estate farà un po’ più caldo vicino al sito', 'A volte nell’aria si sentirà odore di fumo'] },
       { title: 'Il disagio sarà quotidiano',

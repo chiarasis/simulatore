@@ -50,8 +50,9 @@ export function createTrafficMesh(data, { plane = 'xz', scale = 1, lift = 0 } = 
     ? [r, 0, 0, -r * 0.7, 0, -r * 0.75, -r * 0.7, 0, r * 0.75]
     : [r, 0, 0, -r * 0.7, -r * 0.75, 0, -r * 0.7, r * 0.75, 0];
   g.setAttribute('position', new THREE.Float32BufferAttribute(v, 3));
-  const mat = new THREE.MeshBasicMaterial({ color: TRAFFIC.color, side: THREE.DoubleSide });
+  const mat = new THREE.MeshBasicMaterial({ color: TRAFFIC.color, side: THREE.DoubleSide, depthTest: false, depthWrite: false });
   const mesh = new THREE.InstancedMesh(g, mat, MAX);
+  mesh.renderOrder = 100;
   mesh.count = 0;
   mesh.frustumCulled = false;
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), pos = new THREE.Vector3(), sc = new THREE.Vector3(1, 1, 1);

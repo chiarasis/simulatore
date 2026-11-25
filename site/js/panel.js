@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import { CATEGORIES, ORDER, MINIMAP_VIEW, SETTINGS } from './content.js';
-import { makeEffectTextures, effectUniforms, FX_GLSL, advance, CAT_KEYS } from './effects.js';
+import { makeEffectTextures, effectUniforms, createEmissionsLayer, FX_GLSL, advance, CAT_KEYS } from './effects.js';
 import { preparaEffetti } from './prepara.js';
 import { createSync } from './sync.js';
+import { projectionWindows } from './proiezioni.js';
 import { loadTraffic, createTrafficMesh } from './traffic.js';
 
 const IDLE_RESET_MS = 3 * 60 * 1000; // dopo 3 minuti senza interazioni torna alla copertina
@@ -27,13 +28,13 @@ const sync = createSync((msg) => {
   if (msg.type === 'hello') sendState(); // la visualizzazione è appena stata aperta
 });
 
-function visibleOnModel() {
+function visibleCategories() {
   const show = {};
   ORDER.forEach((k) => { show[k] = solo ? k === solo : touched.has(k); });
   return show;
 }
 function sendState() {
-  sync.send({ type: 'state', steps: { ...steps }, show: visibleOnModel(), active });
+  sync.send({ type: 'state', steps: { ...steps }, show: visibleCategories(), active });
 }
 
 // bottone "solo": mostra sul modello solo quell'ambito (di nuovo per tornare a tutti)
@@ -163,7 +164,27 @@ function interact(key, step) {
 
 // ── Conferma ─────────────────────────────────────────────────────────────────
 const confirmBtn = document.getElementById('confirm');
-function updateConfirm() { confirmBtn.disabled = touched.size < ORDER.length; }
+const splitBtn = document.getElementById('split-effects');
+const projectionDialog = document.getElementById('projection-links');
+splitBtn.addEventListener('click', () => {
+  if (!active) return;
+  const list = projectionDialog.querySelector('ul');
+  list.replaceChildren();
+  projectionWindows(active, steps[active]).forEach(({ label, href, target }, i) => {
+    const features = `popup,width=920,height=720,left=${60 + i * 40},top=${60 + i * 40}`;
+    if (window.open(href, target, features)) return;
+    const item = document.createElement('li');
+    const link = document.createElement('a');
+    Object.assign(link, { href, target, textContent: label });
+    item.appendChild(link);
+    list.appendChild(item);
+  });
+  if (list.children.length) projectionDialog.showModal();
+});
+function updateConfirm() {
+  confirmBtn.disabled = touched.size < ORDER.length;
+  splitBtn.disabled = !active;
+}
 confirmBtn.addEventListener('click', () => {
   if (confirmBtn.disabled) return;
   setSolo(null);
@@ -215,7 +236,7 @@ loadTraffic().then(async (tdata) => {
   const { fx, backgrounds } = await preparaEffetti({ N: 1024, traffic: tdata, backgrounds: BACKGROUNDS });
   paintBackgrounds(fx.N, backgrounds);
   const tex = makeEffectTextures(fx, renderer);
-  uniforms = { ...effectUniforms(tex, fx), uBase: { value: tex.basemap } };
+  uniforms = { ...effectUniforms(tex, fx.origin), uBase: { value: tex.basemap } };
   const geo = new THREE.PlaneGeometry(1, 1);
   geo.translate(0.5, 0.5, 0);
   const mat = new THREE.ShaderMaterial({
@@ -236,7 +257,7 @@ loadTraffic().then(async (tdata) => {
   });
   scene.add(new THREE.Mesh(geo, mat));
   traffic = createTrafficMesh(tdata, { plane: 'xy', scale: 1, lift: 0.01 });
-  scene.add(traffic);
+  scene.add(traffic, createEmissionsLayer(uniforms));
   cam.position.z = 0.5;
   applyView();
   loop();
@@ -266,20 +287,17 @@ let lastActive = null;
 function loop() {
   const dt = Math.min(clock.getDelta(), 0.1);
   const u = uniforms;
-  goalShow.set(0, 0, 0, 0);
-  if (active) {
-    const i = CAT_KEYS.indexOf(active);
-    goalShow.setComponent(i, 1);
-    goal.setComponent(i, steps[active]);
-    if (active !== lastActive) {
-      // cambio ambito: l'effetto si costruisce da capo, dallo scenario 1 a quello scelto
-      u.uShow.value.set(0, 0, 0, 0);
-      u.uStep.value.setComponent(i, steps[active]);
-      Object.assign(view, MINIMAP_VIEW[active]);
-      applyView();
-    }
-    lastActive = active;
+  const visible = visibleCategories();
+  CAT_KEYS.forEach((key, i) => {
+    goal.setComponent(i, steps[key]);
+    goalShow.setComponent(i, visible[key] ? 1 : 0);
+  });
+  const focus = solo || active;
+  if (focus && focus !== lastActive) {
+    Object.assign(view, MINIMAP_VIEW[focus]);
+    applyView();
   }
+  lastActive = focus;
   advance(u.uStep.value, goal, u.uShow.value, goalShow, dt);
   u.uTime.value = clock.elapsedTime;
   if (traffic) traffic.userData.update(dt, u.uStep.value.y, u.uShow.value.y);

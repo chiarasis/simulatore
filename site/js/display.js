@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/OrbitControls.js';
-import { makeEffectTextures, effectUniforms, FX_GLSL, advance, CAT_KEYS } from './effects.js';
+import { makeEffectTextures, effectUniforms, createEmissionsLayer, FX_GLSL, advance, CAT_KEYS } from './effects.js';
 import { buildMeshes } from './modello3d.js';
 import { preparaEffetti } from './prepara.js';
 import { createSync } from './sync.js';
+import { projectionForSlot, projectionFromSearch } from './proiezioni.js';
 import { loadTraffic, createTrafficMesh } from './traffic.js';
 
 // ── Colori degli oggetti del modello OBJ (nomi degli oggetti in Blender) ───────
@@ -58,14 +59,26 @@ resize();
 // steps: tacca 0–3 per ambito · show: ambiti da mostrare (solo quelli toccati;
 // mentre si muove uno slider, solo quell'ambito)
 const target = new THREE.Vector4(0, 0, 0, 0);
+let projection = projectionFromSearch(location.search);
 const show = new THREE.Vector4(0, 0, 0, 0); // ambiti da mostrare (0/1): la comparsa è animata
 let uniforms = null;
 
 function applyState(msg) {
+  if (projection) {
+    projection = projectionForSlot(msg.active, projection.slot) || projection;
+    if (uniforms) uniforms.uEffect.value = projection.effect;
+    document.title = `${projection.label} · The Clouded Issue`;
+    document.getElementById('view-label').textContent = projection.label;
+  }
   CAT_KEYS.forEach((k, i) => {
     target.setComponent(i, Math.max(0, Math.min(3, +(msg.steps && msg.steps[k]) || 0)));
-    show.setComponent(i, msg.show && msg.show[k] ? 1 : 0);
+    show.setComponent(i, (projection ? k === projection.category : msg.show?.[k]) ? 1 : 0);
   });
+}
+
+if (projection) {
+  const initialStep = new URLSearchParams(location.search).get('tacca');
+  applyState({ steps: { [projection.category]: initialStep } });
 }
 
 const sync = createSync((msg) => {
@@ -74,11 +87,24 @@ const sync = createSync((msg) => {
 });
 sync.send({ type: 'hello' });
 
-document.getElementById('open').addEventListener('click', () => {
-  const w = 1230, h = 855;
-  const win = window.open('panel.html', 'clouded-panel', `width=${w},height=${h},left=${Math.max(0, screen.availWidth - w)},top=0`);
-  if (win) win.focus();
-});
+const openButton = document.getElementById('open');
+if (projection) {
+  openButton.textContent = 'Schermo intero';
+  openButton.hidden = !document.fullscreenEnabled;
+  openButton.addEventListener('click', () => {
+    if (document.fullscreenElement) document.exitFullscreen();
+    else document.documentElement.requestFullscreen();
+  });
+  document.addEventListener('fullscreenchange', () => {
+    openButton.textContent = document.fullscreenElement ? 'Esci da schermo intero' : 'Schermo intero';
+  });
+} else {
+  openButton.addEventListener('click', () => {
+    const w = 1230, h = 855;
+    const win = window.open('panel.html', 'clouded-panel', `width=${w},height=${h},left=${Math.max(0, screen.availWidth - w)},top=0`);
+    if (win) win.focus();
+  });
+}
 
 // ── Materiale del modello: colore base + effetti proiettati dall'alto ──────────
 function makeMaterial(color) {
@@ -124,13 +150,13 @@ const progress = (p) => {
 let traffic = null;
 loadTraffic().then(async (tdata) => {
   // modello ed effetti vengono preparati in parallelo (js/lavoro.js): la pagina non si blocca
-  const { fx, meshes } = await preparaEffetti({ N: 2048, traffic: tdata, meshes: true }, (p) => {
+  const { fx, meshes } = await preparaEffetti({ N: projection ? 1024 : 2048, traffic: tdata, meshes: true }, (p) => {
     if (p > 0.8) ltext.firstChild.textContent = 'Preparazione degli effetti… ';
     progress(p);
   });
-  uniforms = effectUniforms(makeEffectTextures(fx, renderer), fx);
+  uniforms = effectUniforms(makeEffectTextures(fx, renderer), fx.origin, projection?.effect);
   traffic = createTrafficMesh(tdata, { plane: 'xz', scale: 0.5, lift: 0.0012 });
-  scene.add(traffic);
+  scene.add(traffic, createEmissionsLayer(uniforms, { ground: true, lift: 0.0012 }));
   const obj = buildMeshes(meshes);
   const layerOrder = Object.keys(OBJECT_COLORS);
   obj.traverse((m) => {
@@ -160,7 +186,8 @@ function frame() {
   if (uniforms) {
     advance(uniforms.uStep.value, target, uniforms.uShow.value, show, dt);
     uniforms.uTime.value = clock.elapsedTime;
-    traffic.userData.update(dt, uniforms.uStep.value.y, uniforms.uShow.value.y);
+    const trafficVisibility = !projection || projection.effect === 7 ? uniforms.uShow.value.y : 0;
+    traffic.userData.update(dt, uniforms.uStep.value.y, trafficVisibility);
   }
   controls.update();
   renderer.render(scene, camera);

@@ -99,29 +99,33 @@ export function objectsNamed(m, name) {
 // Facce rivolte verso l'alto (o verso il basso), proiettate sulla pianta: array di [[u,v],...]
 export function topFaces(m, name, { all = false } = {}) {
   const out = [];
-  const { V, VN } = m;
   for (const o of objectsNamed(m, name)) {
     for (let f = 0; f < o.fs.length - 1; f++) {
-      const s = o.fs[f], e = o.fs[f + 1];
-      if (e - s < 3) continue;
-      const n = o.fn[s];
-      if (!all && n >= 0 && Math.abs(VN[n * 3 + 1]) < 0.5) continue; // pareti verticali
-      const pts = [];
-      let area = 0;
-      for (let j = s; j < e; j++) {
-        const a = o.fv[j];
-        pts.push([toU(V[a * 3]), toU(V[a * 3 + 2])]);
-      }
-      for (let i = 0; i < pts.length; i++) {
-        const p = pts[i], q = pts[(i + 1) % pts.length];
-        area += p[0] * q[1] - q[0] * p[1];
-      }
-      if (Math.abs(area) < 1e-12) continue;
-      if (area < 0) pts.reverse(); // stesso verso per tutte: il riempimento non lascia buchi
-      out.push(pts);
+      const face = projectedFace(m, o, f, all);
+      if (face) out.push(face);
     }
   }
   return out;
+}
+
+function projectedFace({ V, VN }, o, f, all = false) {
+  const s = o.fs[f], e = o.fs[f + 1];
+  if (e - s < 3) return null;
+  const n = o.fn[s];
+  if (!all && n >= 0 && Math.abs(VN[n * 3 + 1]) < 0.5) return null;
+  const pts = [];
+  for (let j = s; j < e; j++) {
+    const a = o.fv[j];
+    pts.push([toU(V[a * 3]), toU(V[a * 3 + 2])]);
+  }
+  let area = 0;
+  for (let i = 0; i < pts.length; i++) {
+    const p = pts[i], q = pts[(i + 1) % pts.length];
+    area += p[0] * q[1] - q[0] * p[1];
+  }
+  if (Math.abs(area) < 1e-12) return null;
+  if (area < 0) pts.reverse();
+  return pts;
 }
 
 // Aggiunge al percorso corrente del contesto le facce date, scalate a S pixel
@@ -134,7 +138,7 @@ export function tracePolys(ctx, polys, S) {
 }
 
 // Parti separate di un oggetto (es. i singoli tralicci): punti 2D di ciascuna
-export function parts(m, name) {
+export function parts(m, name, { withFaces = false } = {}) {
   const { V } = m;
   const out = [];
   for (const o of objectsNamed(m, name)) {
@@ -157,7 +161,17 @@ export function parts(m, name) {
       if (!groups.has(r)) groups.set(r, new Set());
       groups.get(r).add(a);
     }
-    for (const set of groups.values()) {
+    const faces = new Map();
+    if (withFaces) {
+      for (let f = 0; f < o.fs.length - 1; f++) {
+        const polygon = projectedFace(m, o, f);
+        if (!polygon) continue;
+        const root = find(o.fv[o.fs[f]]);
+        if (!faces.has(root)) faces.set(root, []);
+        faces.get(root).push(polygon);
+      }
+    }
+    for (const [root, set] of groups) {
       const pts = [...set].map((a) => [toU(V[a * 3]), toU(V[a * 3 + 2])]);
       let cx = 0, cy = 0;
       let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
@@ -165,7 +179,7 @@ export function parts(m, name) {
         cx += x; cy += y;
         x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y);
       }
-      out.push({ pts, c: [cx / pts.length, cy / pts.length], box: [x0, y0, x1, y1] });
+      out.push({ pts, c: [cx / pts.length, cy / pts.length], box: [x0, y0, x1, y1], faces: faces.get(root) ?? [] });
     }
   }
   return out;
