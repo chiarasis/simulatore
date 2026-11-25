@@ -1,0 +1,76 @@
+html, body { margin: 0; height: 100%; background: var(--paper); overflow: hidden; font-family: 'Eiffel', sans-serif; color: var(--ink);
+  -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; touch-action: none; }
+
+/* Tavola fissa a 1230×855, scalata via JS */
+#stage { position: absolute; left: 50%; top: 50%; width: 1230px; height: 855px; transform-origin: 50% 50%; overflow: hidden; background: var(--paper); }
+
+.screen { position: absolute; inset: 0; opacity: 0; visibility: hidden; transition: opacity .5s ease, visibility 0s linear .5s; }
+.screen.active { opacity: 1; visibility: visible; transition: opacity .5s ease; }
+.screen[data-next] { cursor: pointer; }
+
+/* ── Schermate introduttive ─────────────────────────────────────────── */
+.mapbg { position: absolute; inset: -60px; background-repeat: no-repeat; animation: drift 40s ease-in-out infinite alternate; }
+@keyframes drift { from { transform: translate(-20px, -10px); } to { transform: translate(20px, 12px); } }
+
+/* gli sfondi sono disegnati dal modello (js/panel.js → paintBackgrounds) */
+.mapbg canvas { position: absolute; opacity: 0; transition: opacity 1.2s ease; }
+.mapbg.ready canvas { opacity: 1; }
+.mapbg[data-bg="1"] canvas { width: 1360px; height: 1360px; left: -10px; top: -30px; }
+.mapbg[data-bg="2"] canvas { width: 1700px; height: 1700px; left: -380px; top: -60px; }
+.mapbg[data-bg="3"] canvas { width: 1800px; height: 1800px; left: -560px; top: -260px; }
+.mapbg[data-bg="4"] canvas { width: 1700px; height: 1700px; left: -420px; top: -330px; }
+
+.cover { position: absolute; left: 0; right: 0; top: 232px; margin: 0; font-weight: 400; color: var(--red); line-height: .78; text-align: center; }
+.cover span { display: block; position: relative; }
+.cover .the { font-weight: 400; font-size: 168px; left: -70px; }
+.cover .clouded { font-family: 'Eiffel Level', sans-serif; font-size: 196px; left: -22px; }
+.cover .issue { font-weight: 400; font-size: 168px; left: 136px; }
+
+.statement { position: absolute; left: 0; right: 0; top: 50%; transform: translateY(-50%); margin: 0; text-align: center;
+  color: var(--red); font-weight: 500; font-size: 46px; line-height: 1.3; letter-spacing: -.005em; }
+.screen[data-screen="2"] .statement { font-size: 54px; line-height: 1.12; }
+
+.tap { position: absolute; bottom: 36px; left: 0; right: 0; text-align: center; font-size: 15px; letter-spacing: .08em; text-transform: uppercase;
+  color: var(--ink); opacity: .35; animation: pulse 2.4s ease-in-out infinite; }
+@keyframes pulse { 50% { opacity: .12; } }
+
+/* ── Bottoni ─────────────────────────────────────────────────────── */
+.btn { border: 0; font-family: 'Eiffel', sans-serif; font-weight: 300; cursor: pointer; color: #fff; }
+.btn.red { background: var(--red); }
+.btn.grey { background: var(--grey-btn); color: #efefef; }
+.btn.start { position: absolute; left: 524px; top: 693px; width: 181px; height: 71px; font-size: 27px; }
+.btn.confirm { position: absolute; left: 977px; top: 706px; width: 180px; height: 70px; font-size: 27px; transition: background .3s; }
+.btn.confirm:not(:disabled) { background: var(--red); color: #fff; }
+.btn:disabled { cursor: default; }
+.btn:not(:disabled):active { transform: translateY(1px); }
+
+/* ── Pannello di controllo ───────────────────────────────────────── */
+.control header { position: absolute; left: 68px; top: 50px; }
+.control h2 { margin: 0; font-weight: 500; font-size: 45px; line-height: .93; letter-spacing: -.025em; }
+.control header p { margin: 10px 0 0 4px; font-size: 17.5px; line-height: 1.32; font-weight: 400; }
+
+.cat { position: absolute; left: 0; width: 680px; height: 130px; }
+.cat .label { position: absolute; left: 70px; top: 2px; font-size: 33px; font-weight: 400; letter-spacing: -.03em; text-transform: uppercase; line-height: 1; }
+.cat .question { position: absolute; left: 72px; top: 40px; font-size: 17.5px; line-height: 1.2; font-weight: 400; }
+.cat .hit { position: absolute; left: 40px; right: 30px; top: 66px; height: 60px; cursor: pointer; touch-action: none; }
+.cat .track { position: absolute; left: 72px; top: 82px; width: 541px; height: 14px; background: var(--grey); }
+.cat .tick { position: absolute; top: -5px; width: 3px; height: 24px; background: var(--ink); margin-left: -1.5px; }
+.cat .handle { position: absolute; top: 89px; width: 28px; height: 28px; margin: -14px 0 0 -14px; background: var(--ink); transform: rotate(45deg);
+  transition: background .2s; pointer-events: none; }
+.cat.touched .handle { background: var(--red); }
+.cat.dragging .handle { transform: rotate(45deg) scale(1.15); }
+
+/* Dettaglio: mini-mappa + testi */
+#detail { position: absolute; left: 728px; top: 54px; width: 427px; transition: opacity .35s; }
+#detail.hidden { opacity: 0; pointer-events: none; }
+.minimap { width: 423px; height: 353px; border: 2px solid var(--ink); background: #fff; }
+.minimap canvas { display: block; width: 423px; height: 353px; }
+#detail h3 { margin: 30px 0 0 2px; font-weight: 400; font-size: 30px; line-height: 1.05; letter-spacing: -.03em; min-height: 63px; }
+#detail ul { list-style: none; margin: 16px 0 0 2px; padding: 0; }
+#detail li { font-size: 19px; font-weight: 500; line-height: 1.25; margin-bottom: 9px; padding-left: 24px; position: relative; letter-spacing: -.005em; }
+#detail li::before { content: ''; position: absolute; left: 1px; top: 5px; border-left: 8px solid transparent; border-right: 8px solid transparent; border-top: 13px solid var(--red); }
+
+/* bottone "solo": mostra sul modello solo questo ambito */
+.cat .solo { position: absolute; right: 67px; top: 4px; height: 26px; padding: 0 10px; border: 1.5px solid var(--ink); background: transparent;
+  font: 400 14px 'Eiffel', sans-serif; letter-spacing: .06em; text-transform: uppercase; color: var(--ink); cursor: pointer; }
+.cat.solo-on .solo { background: var(--red); border-color: var(--red); color: #fff; }

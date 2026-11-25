@@ -1,0 +1,290 @@
+import * as THREE from 'three';
+import { CATEGORIES, ORDER, MINIMAP_VIEW, SETTINGS } from './content.js';
+import { makeEffectTextures, effectUniforms, FX_GLSL, advance, CAT_KEYS } from './effects.js';
+import { preparaEffetti } from './prepara.js';
+import { createSync } from './sync.js';
+import { loadTraffic, createTrafficMesh } from './traffic.js';
+
+const IDLE_RESET_MS = 3 * 60 * 1000; // dopo 3 minuti senza interazioni torna alla copertina
+const TICKS = SETTINGS.ticks;        // 3 → posizioni 0, 1, 2, 3
+
+// ── Scala la tavola 1230×855 per riempire la finestra ──────────────────────────
+const stage = document.getElementById('stage');
+function fit() {
+  const s = Math.min(window.innerWidth / 1230, window.innerHeight / 855);
+  stage.style.transform = `translate(-50%, -50%) scale(${s})`;
+}
+window.addEventListener('resize', fit);
+fit();
+
+// ── Stato ─────────────────────────────────────────────────────────────────────
+const steps = Object.fromEntries(ORDER.map((k) => [k, 0])); // tacca scelta per ambito (0–3)
+const touched = new Set();  // ambiti con cui si è interagito
+let active = null;          // ultimo ambito toccato (mostrato nella mini-mappa)
+let solo = null;            // ambito scelto col bottone "solo": sul modello si vede solo questo
+
+const sync = createSync((msg) => {
+  if (msg.type === 'hello') sendState(); // la visualizzazione è appena stata aperta
+});
+
+function visibleOnModel() {
+  const show = {};
+  ORDER.forEach((k) => { show[k] = solo ? k === solo : touched.has(k); });
+  return show;
+}
+function sendState() {
+  sync.send({ type: 'state', steps: { ...steps }, show: visibleOnModel(), active });
+}
+
+// bottone "solo": mostra sul modello solo quell'ambito (di nuovo per tornare a tutti)
+function setSolo(key) {
+  solo = key;
+  ORDER.forEach((k) => els[k].cat.classList.toggle('solo-on', k === solo));
+  sendState();
+}
+
+// ── Navigazione tra le schermate ──────────────────────────────────────────────
+const screens = [...document.querySelectorAll('.screen')];
+let current = 1;
+function show(n) {
+  current = n;
+  screens.forEach((s) => s.classList.toggle('active', +s.dataset.screen === n));
+}
+document.querySelectorAll('[data-next]').forEach((el) => {
+  el.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (current < 5) show(current + 1);
+  });
+});
+document.getElementById('restart').addEventListener('click', (e) => { e.stopPropagation(); reset(); });
+
+function reset() {
+  ORDER.forEach((k) => { steps[k] = 0; placeHandle(k); });
+  touched.clear();
+  document.querySelectorAll('.cat').forEach((c) => c.classList.remove('touched'));
+  active = null; setSolo(null);
+  updateDetail();
+  updateConfirm();
+  sync.send({ type: 'reset' });
+  sendState();
+  show(1);
+}
+
+let idle;
+function bumpIdle() {
+  clearTimeout(idle);
+  idle = setTimeout(() => { if (current !== 1) reset(); }, IDLE_RESET_MS);
+}
+['pointerdown', 'pointermove'].forEach((ev) => window.addEventListener(ev, bumpIdle, { passive: true }));
+
+// ── Slider a scatti (4 posizioni) ─────────────────────────────────────────────
+const TRACK_X0 = 6;     // centro della maniglia alla tacca 0 (px dal bordo sinistro della barra)
+const TRACK_SPAN = 535; // distanza tra tacca 0 e tacca 3
+const TOPS = [220, 377, 535, 688];
+const slidersEl = document.getElementById('sliders');
+const els = {};
+
+ORDER.forEach((key, i) => {
+  const cat = document.createElement('div');
+  cat.className = 'cat';
+  cat.style.top = TOPS[i] + 'px';
+  const ticks = Array.from({ length: TICKS }, (_, t) =>
+    `<span class="tick" style="left:${TRACK_X0 + TRACK_SPAN * (t + 1) / TICKS}px"></span>`).join('');
+  cat.innerHTML = `
+    <div class="label">${CATEGORIES[key].label}</div>
+    <div class="question">${CATEGORIES[key].question}</div>
+    <div class="track">${ticks}</div>
+    <div class="hit" role="slider" aria-label="${CATEGORIES[key].label}" aria-valuemin="0" aria-valuemax="${TICKS}" tabindex="0"></div>
+    <div class="handle"></div>
+    <button class="solo" type="button" aria-label="Mostra solo ${CATEGORIES[key].label}">solo</button>`;
+  slidersEl.appendChild(cat);
+  els[key] = { cat, track: cat.querySelector('.track'), handle: cat.querySelector('.handle'), hit: cat.querySelector('.hit') };
+  placeHandle(key);
+
+  cat.querySelector('.solo').addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (solo === key) { setSolo(null); return; }
+    touched.add(key);
+    cat.classList.add('touched');
+    active = key;
+    updateConfirm();
+    updateDetail();
+    setSolo(key);
+  });
+
+  const hit = els[key].hit;
+  const stepAt = (clientX) => {
+    const r = els[key].track.getBoundingClientRect();
+    const x = (clientX - r.left) / (r.width / 541);
+    const v = Math.max(0, Math.min(1, (x - TRACK_X0) / TRACK_SPAN));
+    return Math.round(v * TICKS);
+  };
+  hit.addEventListener('pointerdown', (e) => {
+    hit.setPointerCapture(e.pointerId);
+    cat.classList.add('dragging');
+    interact(key, stepAt(e.clientX));
+  });
+  hit.addEventListener('pointermove', (e) => {
+    if (!hit.hasPointerCapture(e.pointerId)) return;
+    interact(key, stepAt(e.clientX));
+  });
+  const end = (e) => {
+    if (!hit.hasPointerCapture(e.pointerId)) return;
+    hit.releasePointerCapture(e.pointerId);
+    cat.classList.remove('dragging');
+  };
+  hit.addEventListener('pointerup', end);
+  hit.addEventListener('pointercancel', end);
+  hit.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+      interact(key, Math.max(0, Math.min(TICKS, steps[key] + (e.key === 'ArrowRight' ? 1 : -1))));
+      e.preventDefault();
+    }
+  });
+});
+
+function placeHandle(key) {
+  els[key].handle.style.left = (72 + TRACK_X0 + TRACK_SPAN * steps[key] / TICKS) + 'px';
+  els[key].hit.setAttribute('aria-valuenow', steps[key]);
+}
+
+function interact(key, step) {
+  const changed = steps[key] !== step || active !== key || !touched.has(key);
+  touched.add(key);
+  els[key].cat.classList.add('touched');
+  active = key;
+  steps[key] = step;
+  placeHandle(key);
+  updateConfirm();
+  updateDetail();
+  if (solo && solo !== key) setSolo(null); // si muove un altro ambito: si torna a vederli tutti
+  else if (changed) sendState();
+}
+
+// ── Conferma ─────────────────────────────────────────────────────────────────
+const confirmBtn = document.getElementById('confirm');
+function updateConfirm() { confirmBtn.disabled = touched.size < ORDER.length; }
+confirmBtn.addEventListener('click', () => {
+  if (confirmBtn.disabled) return;
+  setSolo(null);
+  sync.send({ type: 'confirm', steps: { ...steps } });
+  show(8);
+});
+
+// ── Dettaglio: testi ─────────────────────────────────────────────────────────
+const detail = document.getElementById('detail');
+const dTitle = document.getElementById('detail-title');
+const dList = document.getElementById('detail-list');
+let lastText = '';
+function updateDetail() {
+  if (!active) { detail.classList.add('hidden'); lastText = ''; return; }
+  detail.classList.remove('hidden');
+  const idx = steps[active];
+  const key = active + ':' + idx;
+  if (key === lastText) return;
+  lastText = key;
+  const sc = CATEGORIES[active].scenarios[idx];
+  dTitle.textContent = sc.title;
+  dList.innerHTML = sc.bullets.map((b) => `<li>${b}</li>`).join('');
+}
+
+// ── Mini-mappa: solo l'ultimo ambito toccato ─────────────────────────────────
+const mmCanvas = document.getElementById('minimap');
+const renderer = new THREE.WebGLRenderer({ canvas: mmCanvas, antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2) * 1.5);
+renderer.setSize(423, 353, false);
+const scene = new THREE.Scene();
+const MM_ASPECT = 423 / 353;
+const cam = new THREE.OrthographicCamera(0, 1, 0, 1, -1, 1); // spazio uv della tavola (y verso il basso)
+const view = { cx: 0.5, cy: 0.5, w: 1 };
+let uniforms = null;
+const goal = new THREE.Vector4();
+
+function applyView() {
+  const h = view.w / MM_ASPECT;
+  cam.left = view.cx - view.w / 2; cam.right = view.cx + view.w / 2;
+  cam.top = view.cy - h / 2; cam.bottom = view.cy + h / 2; // top < bottom: y verso il basso
+  cam.updateProjectionMatrix();
+}
+
+const goalShow = new THREE.Vector4();
+let traffic = null;
+
+// modello ed effetti vengono preparati in parallelo (js/lavoro.js): i bottoni rispondono subito
+loadTraffic().then(async (tdata) => {
+  const { fx, backgrounds } = await preparaEffetti({ N: 1024, traffic: tdata, backgrounds: BACKGROUNDS });
+  paintBackgrounds(fx.N, backgrounds);
+  const tex = makeEffectTextures(fx, renderer);
+  uniforms = { ...effectUniforms(tex, fx), uBase: { value: tex.basemap } };
+  const geo = new THREE.PlaneGeometry(1, 1);
+  geo.translate(0.5, 0.5, 0);
+  const mat = new THREE.ShaderMaterial({
+    uniforms,
+    side: THREE.DoubleSide,
+    vertexShader: /* glsl */`
+      varying vec2 vUv;
+      void main() { vUv = position.xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+    fragmentShader: /* glsl */`
+      uniform sampler2D uBase;
+      varying vec2 vUv;
+      ${FX_GLSL}
+      void main() {
+        vec3 col = texture(uBase, vUv).rgb;
+        col = applyEffects(col, vUv);
+        gl_FragColor = vec4(col, 1.0);
+      }`,
+  });
+  scene.add(new THREE.Mesh(geo, mat));
+  traffic = createTrafficMesh(tdata, { plane: 'xy', scale: 1, lift: 0.01 });
+  scene.add(traffic);
+  cam.position.z = 0.5;
+  applyView();
+  loop();
+}).catch((err) => console.error(err));
+
+// Sfondi delle schermate iniziali: livelli degli effetti, disegnati dal modello
+const BACKGROUNDS = {
+  1: [['ambiente', 2], ['energia', 1], ['economia', 2], ['energia', 2]],
+  2: [['ambiente', 2], ['energia', 2], ['salute', 2]],
+  3: [['salute', 1], ['economia', 2], ['energia', 1]],
+  4: [['energia', 2], ['salute', 2], ['ambiente', 2], ['salute', 0]],
+};
+function paintBackgrounds(N, backgrounds) {
+  document.querySelectorAll('.mapbg').forEach((el) => {
+    const px = backgrounds[el.dataset.bg];
+    if (!px) return;
+    const c = document.createElement('canvas');
+    c.width = c.height = N;
+    c.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(px.buffer), N, N), 0, 0);
+    el.appendChild(c);
+    requestAnimationFrame(() => el.classList.add('ready'));
+  });
+}
+
+const clock = new THREE.Clock();
+let lastActive = null;
+function loop() {
+  const dt = Math.min(clock.getDelta(), 0.1);
+  const u = uniforms;
+  goalShow.set(0, 0, 0, 0);
+  if (active) {
+    const i = CAT_KEYS.indexOf(active);
+    goalShow.setComponent(i, 1);
+    goal.setComponent(i, steps[active]);
+    if (active !== lastActive) {
+      // cambio ambito: l'effetto si costruisce da capo, dallo scenario 1 a quello scelto
+      u.uShow.value.set(0, 0, 0, 0);
+      u.uStep.value.setComponent(i, steps[active]);
+      Object.assign(view, MINIMAP_VIEW[active]);
+      applyView();
+    }
+    lastActive = active;
+  }
+  advance(u.uStep.value, goal, u.uShow.value, goalShow, dt);
+  u.uTime.value = clock.elapsedTime;
+  if (traffic) traffic.userData.update(dt, u.uStep.value.y, u.uShow.value.y);
+  renderer.render(scene, cam);
+  requestAnimationFrame(loop);
+}
+
+sendState();

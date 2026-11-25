@@ -1,0 +1,169 @@
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/OrbitControls.js';
+import { makeEffectTextures, effectUniforms, FX_GLSL, advance, CAT_KEYS } from './effects.js';
+import { buildMeshes } from './modello3d.js';
+import { preparaEffetti } from './prepara.js';
+import { createSync } from './sync.js';
+import { loadTraffic, createTrafficMesh } from './traffic.js';
+
+// ── Colori degli oggetti del modello OBJ (nomi degli oggetti in Blender) ───────
+const OBJECT_COLORS = {
+  BASE: '#f1f1ed',
+  COMUNE: '#ecece8',
+  CAMPI: '#e4e5de',
+  RETI_ELETTRICHE: '#c2c2bd',
+  TRALICCI_ELETTRICITA: '#a8a8a3',
+  "CORSI_D'ACQUA": '#b4cdd4',
+  PARCHI: '#d6e2cd',
+  INDUSTRIE: '#e2e2dd',
+  CASCINE: '#dcd9d2',
+  ABITAZIONI: '#f7f7f4',
+  SCUOLE: '#f0eee9',
+  STRADE: '#c9c9c4',
+  DATACENTER: '#2b2b2b',
+};
+// Oggetti dell'OBJ da non mostrare: sagome piatte delle aree di calore e rumore (usate per disegnare gli effetti)
+const HIDDEN_OBJECTS = /^(calore|rumore)/i;
+const VERTICAL_EXAGGERATION = 1; // >1 per accentuare le altezze degli edifici
+
+const canvas = document.getElementById('scene');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setClearColor('#ecece8');
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(32, 1, 0.005, 20);
+camera.position.set(0.05, 0.62, 0.72);
+if (location.hash === '#alto') camera.position.set(0, 1.05, 0.0001); // vista dall'alto (per controllare gli effetti)
+
+const controls = new OrbitControls(camera, canvas);
+controls.target.set(0, 0, 0.0);
+controls.enableDamping = true;
+controls.dampingFactor = 0.08;
+controls.minDistance = 0.12;
+controls.maxDistance = 2.2;
+controls.maxPolarAngle = Math.PI * 0.47;
+controls.autoRotate = false; // il modello si muove solo con il mouse
+
+function resize() {
+  const w = window.innerWidth, h = window.innerHeight;
+  renderer.setSize(w, h, false);
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+}
+window.addEventListener('resize', resize);
+resize();
+
+// ── Stato ricevuto dal pannello ─────────────────────────────────────────────────
+// steps: tacca 0–3 per ambito · show: ambiti da mostrare (solo quelli toccati;
+// mentre si muove uno slider, solo quell'ambito)
+const target = new THREE.Vector4(0, 0, 0, 0);
+const show = new THREE.Vector4(0, 0, 0, 0); // ambiti da mostrare (0/1): la comparsa è animata
+let uniforms = null;
+
+function applyState(msg) {
+  CAT_KEYS.forEach((k, i) => {
+    target.setComponent(i, Math.max(0, Math.min(3, +(msg.steps && msg.steps[k]) || 0)));
+    show.setComponent(i, msg.show && msg.show[k] ? 1 : 0);
+  });
+}
+
+const sync = createSync((msg) => {
+  if (msg.type === 'state') applyState(msg);
+  if (msg.type === 'reset') applyState({});
+});
+sync.send({ type: 'hello' });
+
+document.getElementById('open').addEventListener('click', () => {
+  const w = 1230, h = 855;
+  const win = window.open('panel.html', 'clouded-panel', `width=${w},height=${h},left=${Math.max(0, screen.availWidth - w)},top=0`);
+  if (win) win.focus();
+});
+
+// ── Materiale del modello: colore base + effetti proiettati dall'alto ──────────
+function makeMaterial(color) {
+  return new THREE.ShaderMaterial({
+    uniforms: { ...uniforms, uColor: { value: new THREE.Color(color) } },
+    vertexShader: /* glsl */`
+      varying vec3 vPos;
+      varying vec3 vNormal;
+      void main() {
+        vPos = position;
+        vNormal = normalize(normal);
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }`,
+    fragmentShader: /* glsl */`
+      uniform vec3 uColor;
+      varying vec3 vPos;
+      varying vec3 vNormal;
+      ${FX_GLSL}
+      void main() {
+        vec2 uv = vec2((vPos.x + 0.25) / 0.5, (vPos.z + 0.25) / 0.5);
+        vec3 col = applyEffects(uColor, uv);
+        vec3 n = normalize(vNormal);
+        if (n.y < -0.5) n = -n;                    // facce orientate verso il basso: trattale come superfici in piano
+        float l = 0.80 + 0.22 * max(dot(n, normalize(vec3(-0.35, 1.0, 0.45))), 0.0);
+        l -= 0.14 * (1.0 - abs(n.y));              // pareti verticali un po' più scure
+        gl_FragColor = vec4(col * l, 1.0);
+      }`,
+    side: THREE.DoubleSide,
+  });
+}
+
+// ── Caricamento: modello, poi disegno degli effetti ───────────────────────────
+const pct = document.getElementById('pct');
+const pbar = document.getElementById('pbar');
+const loader = document.getElementById('loader');
+const ltext = document.querySelector('#loader .t');
+const progress = (p) => {
+  const v = Math.min(99, Math.round(p * 100));
+  pct.textContent = v + '%';
+  pbar.style.width = v + '%';
+};
+
+let traffic = null;
+loadTraffic().then(async (tdata) => {
+  // modello ed effetti vengono preparati in parallelo (js/lavoro.js): la pagina non si blocca
+  const { fx, meshes } = await preparaEffetti({ N: 2048, traffic: tdata, meshes: true }, (p) => {
+    if (p > 0.8) ltext.firstChild.textContent = 'Preparazione degli effetti… ';
+    progress(p);
+  });
+  uniforms = effectUniforms(makeEffectTextures(fx, renderer), fx);
+  traffic = createTrafficMesh(tdata, { plane: 'xz', scale: 0.5, lift: 0.0012 });
+  scene.add(traffic);
+  const obj = buildMeshes(meshes);
+  const layerOrder = Object.keys(OBJECT_COLORS);
+  obj.traverse((m) => {
+    if (!m.isMesh) return;
+    const name = m.name;
+    if (HIDDEN_OBJECTS.test(name)) { m.visible = false; return; }
+    m.material = makeMaterial(OBJECT_COLORS[name] || '#dddddd');
+    m.renderOrder = layerOrder.indexOf(name);
+    // piccolo offset per evitare lo "z-fighting" tra strati quasi complanari
+    m.material.polygonOffset = true;
+    m.material.polygonOffsetFactor = -1 * Math.max(0, layerOrder.indexOf(name));
+    m.material.polygonOffsetUnits = -1 * Math.max(0, layerOrder.indexOf(name));
+  });
+  obj.scale.y = VERTICAL_EXAGGERATION;
+  scene.add(obj);
+  progress(1);
+  pct.textContent = '100%';
+  setTimeout(() => loader.classList.add('done'), 150);
+}).catch((err) => {
+  console.error(err);
+  pct.textContent = '— errore di caricamento (apri il sito tramite server.js)';
+});
+
+const clock = new THREE.Clock();
+function frame() {
+  const dt = Math.min(clock.getDelta(), 0.1);
+  if (uniforms) {
+    advance(uniforms.uStep.value, target, uniforms.uShow.value, show, dt);
+    uniforms.uTime.value = clock.elapsedTime;
+    traffic.userData.update(dt, uniforms.uStep.value.y, uniforms.uShow.value.y);
+  }
+  controls.update();
+  renderer.render(scene, camera);
+  requestAnimationFrame(frame);
+}
+frame();

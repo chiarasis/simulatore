@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>The Clouded Issue — Pannello</title>
+<link rel="stylesheet" href="css/fonts.css">
+<link rel="stylesheet" href="css/panel.css">
+<script type="importmap">
+{ "imports": { "three": "./vendor/three/three.module.js", "three/addons/": "./vendor/three/" } }
+</script>
+</head>
+<body>
+<!-- Tavola fissa 1230×855 (iPad Pro 11"), scalata per riempire la finestra -->
+<div id="stage">
+
+  <!-- 1 · Copertina -->
+  <section class="screen intro active" data-screen="1">
+    <div class="mapbg" data-bg="1"></div>
+    <h1 class="cover">
+      <span class="the">The</span>
+      <span class="clouded">Clouded</span>
+      <span class="issue">Issue</span>
+    </h1>
+    <button class="btn red start" data-next>Inizia</button>
+  </section>
+
+  <!-- 2 · Domanda -->
+  <section class="screen intro" data-screen="2" data-next>
+    <div class="mapbg" data-bg="2"></div>
+    <p class="statement">Che impatto avrà il data center<br>su Lacchiarella?</p>
+    <span class="tap">tocca per continuare</span>
+  </section>
+
+  <!-- 3 · Contesto -->
+  <section class="screen intro" data-screen="3" data-next>
+    <div class="mapbg" data-bg="3"></div>
+    <p class="statement">La costruzione del data center trasformerà<br>il territorio, ma non esistono ancora previsioni<br>ufficiali chiare sulla portata del cambiamento.</p>
+    <span class="tap">tocca per continuare</span>
+  </section>
+
+  <!-- 4 · Istruzioni -->
+  <section class="screen intro" data-screen="4" data-next>
+    <div class="mapbg" data-bg="4"></div>
+    <p class="statement">Seleziona lo scenario che ritieni più probabile<br>per ciascuno dei quattro ambiti e visualizza<br>gli effetti sulla mappa.</p>
+    <span class="tap">tocca per continuare</span>
+  </section>
+
+  <!-- 5–7 · Pannello di controllo -->
+  <section class="screen control" data-screen="5">
+    <header>
+      <h2>Che impatto avrà il data center<br>su Lacchiarella?</h2>
+      <p>Seleziona lo scenario che ritieni più probabile per ciascuno dei 4 ambiti<br>e visualizza l’impatto sulla mappa.</p>
+    </header>
+    <div id="sliders"></div>
+
+    <aside id="detail" class="hidden">
+      <div class="minimap"><canvas id="minimap"></canvas></div>
+      <h3 id="detail-title"></h3>
+      <ul id="detail-list"></ul>
+    </aside>
+
+    <button id="confirm" class="btn grey confirm" disabled>Conferma</button>
+  </section>
+
+  <!-- Fine -->
+  <section class="screen intro" data-screen="8">
+    <div class="mapbg" data-bg="1"></div>
+    <p class="statement">Grazie.<br>Il tuo scenario è ora visibile sul modello.</p>
+    <button class="btn red start" id="restart">Ricomincia</button>
+  </section>
+</div>
+
+<script type="module" src="js/panel.js"></script>
+</body>
+</html>

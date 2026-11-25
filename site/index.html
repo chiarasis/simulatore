@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The Clouded Issue — Lacchiarella</title>
+<link rel="stylesheet" href="css/fonts.css">
+<style>
+  html, body { margin: 0; height: 100%; background: var(--paper); color: var(--ink); font-family: 'Eiffel', sans-serif; overflow: hidden; }
+  #scene { position: fixed; inset: 0; display: block; width: 100%; height: 100%; touch-action: none; }
+
+  #open { position: fixed; right: 24px; bottom: 22px; background: var(--red); color: #fff; border: 0; font: 400 15px 'Eiffel', sans-serif;
+          padding: 8px 16px; cursor: pointer; letter-spacing: .02em; }
+  #open:hover { filter: brightness(1.05); }
+  #open:active { transform: translateY(1px); }
+
+  #loader { position: fixed; inset: 0; display: grid; place-items: center; background: var(--paper); z-index: 5; transition: opacity .6s; }
+  #loader.done { opacity: 0; pointer-events: none; }
+  #loader .t { font-size: 18px; color: var(--ink); }
+  #loader .bar { width: 260px; height: 4px; background: rgba(43,43,43,.15); margin-top: 12px; }
+  #loader .bar i { display: block; height: 100%; width: 0; background: var(--red); }
+
+  .hint { position: fixed; right: 36px; top: 32px; font-size: 13px; opacity: .5; text-align: right; pointer-events: none; }
+</style>
+<script type="importmap">
+{ "imports": { "three": "./vendor/three/three.module.js", "three/addons/": "./vendor/three/" } }
+</script>
+</head>
+<body>
+<canvas id="scene"></canvas>
+
+<div class="hint">Trascina per ruotare · rotella per zoom</div>
+
+<button id="open" type="button">Parametri</button>
+
+<div id="loader"><div><div class="t">Caricamento del modello di Lacchiarella… <span id="pct">0%</span></div><div class="bar"><i id="pbar"></i></div></div></div>
+
+<script type="module" src="js/display.js"></script>
+</body>
+</html>
