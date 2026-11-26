@@ -291,12 +291,12 @@ let lastActive = null;
 function loop() {
   const dt = Math.min(clock.getDelta(), 0.1);
   const u = uniforms;
-  const visible = visibleCategories();
+  // la mini-mappa mostra solo l'ambito con cui si sta interagendo (il modello 3D mostra tutti quelli toccati)
+  const focus = solo || active;
   CAT_KEYS.forEach((key, i) => {
     goal.setComponent(i, steps[key]);
-    goalShow.setComponent(i, visible[key] ? 1 : 0);
+    goalShow.setComponent(i, key === focus ? 1 : 0);
   });
-  const focus = solo || active;
   if (focus && focus !== lastActive) {
     Object.assign(view, MINIMAP_VIEW[focus]);
     applyView();

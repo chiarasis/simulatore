@@ -96,10 +96,32 @@ vec3 tbl3(vec3 a, vec3 b, vec3 c, vec3 d, float s) {
   return mix(c, d, min(s - 2.0, 1.0));
 }
 float hash1(float n) { return fract(sin(n * 12.9898) * 43758.5453); }
+float vnoise0(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  float a = fract(sin(dot(i, vec2(127.1, 311.7))) * 43758.5453);
+  float b = fract(sin(dot(i + vec2(1.0, 0.0), vec2(127.1, 311.7))) * 43758.5453);
+  float c = fract(sin(dot(i + vec2(0.0, 1.0), vec2(127.1, 311.7))) * 43758.5453);
+  float d = fract(sin(dot(i + vec2(1.0, 1.0), vec2(127.1, 311.7))) * 43758.5453);
+  return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+}
 // spento a scatti, a caso: rate = cambi al secondo, p = probabilità di essere spento
 float off(float seed, float rate, float p) {
   float t = floor(uTime * rate + seed * 17.0);
   return step(hash1(t + seed * 91.7), p);
+}
+// blackout "vero": durata irregolare degli stati, e a ogni cambio la luce sfarfalla a scatti
+// prima di spegnersi o riaccendersi. 1 = spento.
+float blink(float seed, float rate, float p) {
+  float t = uTime * rate + 1.6 * vnoise0(vec2(uTime * 0.37, seed * 13.0)) + seed * 17.0;
+  float i = floor(t), f = fract(t);
+  float st = step(hash1(i + seed * 91.7), p);
+  float prev = step(hash1(i - 1.0 + seed * 91.7), p);
+  float fast = step(0.45, hash1(floor(uTime * (9.0 + 9.0 * hash1(i + seed))) + seed * 7.3));
+  float shake = f < 0.06 + 0.2 * hash1(i * 3.1 + seed) ? fast : st;
+  // ogni tanto, anche acceso, un calo improvviso di un istante
+  float dip = step(0.985, hash1(floor(uTime * 7.0) + seed * 5.1));
+  return st != prev ? shake : max(st, dip);
 }
 // pulsazione lenta 0–1 diversa per ogni elemento
 float puff(float seed, float speed) { return smoothstep(0.25, 0.85, 0.5 + 0.5 * sin(uTime * speed + seed * 40.0)); }
@@ -132,45 +154,65 @@ vec3 applyEffects(vec3 col, vec2 uv) {
     // Calore: retino di pallini su griglia; la dimensione dei pallini disegna le zone più calde.
     // L'ondata si forma lentamente (uSlow) e le macchie calde si spostano e respirano piano.
     if (allowsEffect(0)) {
-      const float pitch = 9.0 / 2048.0;
+      const float pitch = 7.0 / 2048.0;
       vec2 cc = (floor(uv / pitch) + 0.5) * pitch;
       float h = texture(uSB, cc).r * 4.5;                    // da che tacca si scalda (sfumato, senza bordi)
-      float heat = smoothstep(h - 0.2, h + 1.3, uSlow.x);
-      float blobs = fbm(cc * 7.0 + vec2(uTime * 0.012, -uTime * 0.009));
-      float swell = 0.5 + 0.5 * sin(uTime * 0.35 - distance(cc, uOrigin) * 9.0);
-      float k = heat * (0.45 + 0.95 * blobs + 0.16 * swell);
-      float rad = pitch * 0.5 * clamp(k, 0.0, 1.08);
+      // segue le zone di calore (tacche 2, 3, 4); il bordo è sfumato e un po' irregolare
+      float blobs = fbm(cc * 9.0 + vec2(uTime * 0.012, -uTime * 0.009));
+      // resta dentro l'area: il bordo si sfuma solo verso l'interno, con un'irregolarità morbida
+      float heat = smoothstep(h + 0.05, h + 0.75, uSlow.x - 0.35 * blobs);
+      float far = smoothstep(0.10, 0.45, texture(uSB, cc).a * 0.5);
+      float swell = 0.5 + 0.5 * sin(uTime * 0.35 + blobs * 6.0);
+      // più macchie: dentro le zone il retino ha chiazze più piene e più vuote; fuori qualche chiazza isolata
+      float spots = fbm(cc * 16.0 + vec2(-uTime * 0.01, uTime * 0.014));
+      heat *= mix(0.75, 1.0, smoothstep(0.35, 0.6, spots));   // solo un po' di variazione dentro l'area
+      float k = heat * (0.82 + 0.2 * swell);
+      // nelle parti esterne il retino si dirada: le celle dispari si spengono (passo doppio)
+      vec2 odd = mod(floor(uv / pitch), 2.0);
+      k *= 1.0 - far * max(odd.x, odd.y);
+      float rad = pitch * 0.5 * clamp(k, 0.0, 1.02);
       float soft = max(fwidth(uv.x), fwidth(uv.y)) * 0.7;
       float dotA = 1.0 - smoothstep(rad - soft, rad + soft, length(uv - cc));
       if (rad > pitch * 0.05) col = over(col, vec4(1.0, 0.353, 0.212, 1.0), dotA * 0.95);
+      // vicino al data center il retino si infittisce: pallini anche negli spazi tra quelli della griglia
+      float close = 1.0 - smoothstep(0.03, 0.22, texture(uSB, uv).a * 0.5);
+      if (close > 0.01) {
+        vec2 c2 = floor(uv / pitch) * pitch;                 // centri sfalsati di mezzo passo
+        float h2 = texture(uSB, c2).r * 4.5;
+        float b2 = fbm(c2 * 9.0 + vec2(uTime * 0.012, -uTime * 0.009));
+        float heat2 = smoothstep(h2 + 0.05, h2 + 0.75, uSlow.x - 0.35 * b2);
+        float rad2 = pitch * 0.42 * clamp(heat2 * close * (0.7 + 0.4 * b2), 0.0, 1.0);
+        float dot2 = 1.0 - smoothstep(rad2 - soft, rad2 + soft, length(uv - c2));
+        if (rad2 > pitch * 0.05) col = over(col, vec4(1.0, 0.353, 0.212, 1.0), dot2 * 0.95);
+      }
 
       // i 5 edifici del data center diventano rossi incandescenti salendo di livello
       float hall = texture(uSA, uv).a;
       if (hall > 0.5) {
         float t = clamp((uSlow.x - 0.6) / 3.4, 0.0, 1.0);
-        vec3 glow = t < 0.5 ? mix(vec3(0.42, 0.09, 0.06), vec3(0.85, 0.12, 0.05), t / 0.5)
-                            : mix(vec3(0.85, 0.12, 0.05), vec3(1.0, 0.42, 0.12), (t - 0.5) / 0.5);
-        glow *= 0.93 + 0.07 * sin(uTime * (1.5 + 2.5 * t) + uv.x * 300.0);   // brace che tremola
+        // rosso scuro, sempre più profondo e acceso (senza arrivare all'arancio)
+        vec3 glow = t < 0.5 ? mix(vec3(0.86, 0.36, 0.30), vec3(0.76, 0.16, 0.10), t / 0.5)
+                            : mix(vec3(0.76, 0.16, 0.10), vec3(0.64, 0.06, 0.04), (t - 0.5) / 0.5);
+        glow *= 0.94 + 0.06 * sin(uTime * (1.5 + 2.5 * t) + uv.x * 300.0);   // brace che tremola
         col = over(col, vec4(glow, 1.0), smoothstep(0.15, 0.6, uSlow.x));
       }
     }
-    // Rumore: tratteggio inclinato, più spesso vicino al data center; lo spessore varia con macchie che si spostano piano.
+    // Rumore: tratteggio di linee dritte inclinate, intere e ferme; la traccia è più spessa vicino al
+    // data center e si assottiglia allontanandosi. Bordi della zona sfumati.
     if (allowsEffect(1)) {
       float hn = texture(uSB, uv).g * 4.5;
-      float zone = smoothstep(hn - 0.1, hn + 0.9, p.x);
+      float zone = smoothstep(hn - 0.4, hn + 0.9, p.x);
       if (zone > 0.001) {
-        float phase = fract(uTime / 5.0);
-        float burst = smoothstep(0.0, 0.08, phase) * (1.0 - smoothstep(0.32, 0.5, phase));
-        float loud = mix(1.0, 0.76 + 0.24 * burst, near(uStep.x, 1.0));
-        float q = dot(uv * 2048.0, vec2(0.5, 0.8660254)) / 11.0;
-        float dist = abs(fract(q) - 0.5) * 11.0;
-        float r = distance(uv, uOrigin);
-        float prox = clamp(1.0 - r / 0.32, 0.0, 1.0);
-        float wave = smoothstep(0.35, 0.72, fbm(uv * 12.0 + vec2(uTime * 0.05, -uTime * 0.03)));
-        float w = zone * (3.0 + (2.5 + 9.2 * prox * prox) * wave);
-        float soft = fwidth(q) * 11.0;
-        float line = 1.0 - smoothstep(w * 0.5 - soft, w * 0.5 + soft, dist);
-        col = over(col, vec4(0.596, 0.133, 0.408, 1.0), line * loud);
+        const float gap = 11.0;                                  // distanza tra le linee (pixel di tavola)
+        float q = dot(uv * 2048.0, vec2(0.5, 0.8660254)) / gap;
+        float dist = abs(fract(q) - 0.5) * gap;
+        float prox = clamp(1.0 - distance(uv, uOrigin) / 0.32, 0.0, 1.0);
+        // ▼ SPESSORE: 3.2 = spessore minimo (lontano), 9.5 = quanto si ingrossa vicino al data center
+        //   (spessore massimo = 3.2 + 10.5 = 12.7 px; non oltre ~11 = gap, sennò le linee si fondono)
+        float w = zone * (3.2 + 9.5 * prox * prox);
+        float soft = fwidth(q) * gap;
+        float line = (1.0 - smoothstep(w * 0.5 - soft, w * 0.5 + soft, dist)) * smoothstep(0.0, 0.5, zone);
+        col = over(col, vec4(0.596, 0.133, 0.408, 1.0), line);
       }
     }
   }
@@ -222,11 +264,11 @@ vec3 applyEffects(vec3 col, vec2 uv) {
   if (uShow.z > 0.001) {
     vec4 na = texture(uNA, uv), nb = texture(uNB, uv);
     float s = uStep.z;
-    float pLine = near(s, 2.0) * off(nb.g, 1.1, 0.30) + near(s, 3.0) * off(nb.g, 3.0, 0.70);
+    float pLine = clamp(near(s, 2.0) * blink(nb.g, 0.7, 0.30) + near(s, 3.0) * blink(nb.g, 1.3, 0.70), 0.0, 1.0);
     c = fxCol(uNC, uv, 1);                                                   // pressione sulle case
     vec3 outlineTint = tbl3(vec3(1.0, 0.85, 0.08), vec3(1.0, 0.77, 0.04), vec3(1.0, 0.69, 0.04), vec3(0.99, 0.61, 0.04), s);
     vec3 litOutline = outlineTint * c.a;
-    c.rgb = mix(litOutline, vec3(0.92, 0.88, 0.64) * c.a, pLine);         // blackout: giallo spento, non scuro
+    c.rgb = mix(litOutline, vec3(0.04, 0.04, 0.05) * c.a, pLine);         // blackout: nero
     if (allowsEffect(9)) col = over(col, c, reach(na.g, p.z));
 
     c = fxCol(uNC, uv, 0);                                                   // bollette
@@ -235,59 +277,60 @@ vec3 applyEffects(vec3 col, vec2 uv) {
     if (allowsEffect(10)) col = over(col, c, reach(na.r, p.z));
 
     c = fxCol(uNC, uv, 2);                                                   // tralicci
-    // la corrente scorre lungo le linee verso il data center (nb.b = fase lungo la linea);
-    // dalla tacca 2 alcuni tratti di rete si interrompono (blackout), sempre restando nei gialli
+    // la corrente scorre lungo le linee dai tralicci vicini al data center verso le case
+    // (nb.b = fase lungo la linea, cresce allontanandosi); ben evidente nelle prime due tacche.
+    // Dalla tacca 2 alcuni tratti di rete si spengono (blackout, neri).
     float stretch = floor(na.b * 16.0);
-    float blackout = clamp(near(s, 2.0) * off(stretch + 0.4, 0.9, 0.35) + near(s, 3.0) * off(stretch + 0.4, 1.9, 0.6), 0.0, 1.0);
-    float flow = smoothstep(0.55, 1.0, 0.5 + 0.5 * sin((nb.b + uTime * 0.5) * 6.2831853));
+    float blackout = clamp(near(s, 2.0) * blink(stretch + 0.4, 0.6, 0.35) + near(s, 3.0) * blink(stretch + 0.4, 1.2, 0.6), 0.0, 1.0);
+    float early = 1.0 - smoothstep(1.0, 2.0, s);
+    float wave = 0.5 + 0.5 * sin((nb.b - uTime * 0.6) * 6.2831853);
+    float flow = smoothstep(mix(0.55, 0.62, early), 1.0, wave);
     vec3 towerTint = tbl3(vec3(0.96, 0.84, 0.08), vec3(1.0, 0.80, 0.05), vec3(1.0, 0.74, 0.05), vec3(1.0, 0.68, 0.04), s);
-    vec3 current = mix(towerTint, vec3(1.0, 0.98, 0.62), flow * 0.85);
-    vec3 litTowers = mix(c.rgb, current * c.a, 0.86);
-    c.rgb = mix(litTowers, vec3(0.90, 0.87, 0.66) * c.a, blackout);
+    vec3 base = mix(towerTint, vec3(0.80, 0.52, 0.03), early * 0.55);       // tra un impulso e l'altro più spento
+    vec3 current = mix(base, vec3(1.0, 1.0, 0.86), flow * mix(0.85, 1.0, early));
+    vec3 litTowers = mix(c.rgb, current * c.a, mix(0.86, 1.0, early));
+    c.rgb = mix(litTowers, vec3(0.04, 0.04, 0.05) * c.a, blackout);
     if (allowsEffect(11)) col = over(col, c, reach(na.b, p.z));
   }
 
   return col;
 }
 
-// Emissioni: nuvole di quadratini trasportate dal vento, dal sito verso il paese e intorno.
-// Tante nuvole separate (non un'unica massa); ogni quadratino ha la sua trasparenza: più opaco al centro
-// della nuvola, trasparente ai bordi, e cambia nel tempo. Salendo di tacca le nuvole sono di più e vanno
-// più lontano. Non coprono il data center.
+// Emissioni: gruppetti di quadratini che partono dal data center e si allontanano, più verso il paese
+// (vento). Tutti i quadratini hanno la stessa opacità; i gruppi sono piccoli e radi, con buchi.
+// Salendo di tacca i gruppi sono di più e arrivano più lontano. Non coprono il data center.
+// ▼ REGOLAZIONI EMISSIONI
+// EMI_CLUMP: grandezza dei gruppi. Numero più BASSO = gruppi più GRANDI (es. 18 grandi, 48 piccoli).
+// EMI_SPEED: quanto in fretta i gruppi nascono e svaniscono (cambi al secondo).
+const float EMI_CLUMP = 24.0;
+const float EMI_SPEED = 0.12;
+// EMI_GAP: distanza tra i gruppi alla tacca massima. Più ALTO = più radi (0.6 fitti, 0.75 molto radi).
+const float EMI_GAP = 0.737;   // = quantità che prima c'era alla tacca 2, ora è il massimo
 vec4 emissions(vec2 uv) {
   if (uShow.x <= 0.001 || !allowsEffect(2)) return vec4(0.0);
   float lvl = uShow.x * uStep.x;
   if (lvl < 0.01) return vec4(0.0);
-  const float sq = 18.0 / 2048.0;
+  const float sq = 14.0 / 2048.0;
   vec2 cell = floor(uv / sq);
   vec2 cc = (cell + 0.5) * sq;
-  vec2 toTown = uTown - uOrigin;
-  float L = max(length(toTown), 0.05);
-  vec2 wind = toTown / L;
-  vec2 rel = cc - uOrigin;
-  float along = dot(rel, wind);
-  float side = abs(rel.x * wind.y - rel.y * wind.x);
-  float r = length(rel);
-  float grow = clamp((lvl - 1.0) / 2.0, 0.0, 1.0);
-  float reachL = L * mix(0.4, 1.5, grow);
-  float around = 1.0 - smoothstep(0.05 + 0.04 * lvl, 0.1 + 0.07 * lvl, r);
-  float a0 = max(along, 0.0);
-  float plume = (1.0 - smoothstep(reachL * 0.6, reachL, along)) * smoothstep(-0.06, 0.03, along)
-              * (1.0 - smoothstep(0.05 + 0.3 * a0, 0.1 + 0.45 * a0, side));
-  float env = max(around, plume * clamp(lvl - 0.4, 0.0, 1.0));
-  // forme delle nuvole (grandi, lente) e dettaglio dei bordi
-  vec2 drift = wind * uTime * 0.012 + vec2(sin(uTime * 0.07), cos(uTime * 0.05)) * 0.01;
-  float shape = fbm((cc - drift) * 9.0);
-  float edge = vnoise((cc - drift * 1.6) * 60.0);
-  float cloud = smoothstep(0.4, 0.68, shape) * (0.75 + 0.35 * edge);
-  float gate = mix(0.55 + 0.45 * smoothstep(0.3, 0.7, vnoise(vec2(uTime * 0.15, 3.1))), 1.0, grow);
-  float dcd = texture(uSB, cc).a * 0.5;
-  float dens = env * cloud * gate * smoothstep(0.004, 0.02, dcd);
-  float th = mix(0.42, 0.16, clamp(lvl / 3.0, 0.0, 1.0));
-  if (dens < th) return vec4(0.0);
-  float core = smoothstep(th, th + 0.45, dens);
-  float flick = hash2(cell + floor(uTime * 0.5 + hash2(cell) * 9.0));
-  float a = mix(0.18, 0.92, core) * mix(0.55, 1.0, flick) * min(1.0, uShow.x * 2.0);
+  float dcd = texture(uSB, cc).a * 0.5;                   // distanza dal bordo del data center
+  if (dcd < 0.006) return vec4(0.0);
+  // gruppi sparsi su tutto il modello, senza partire dal data center e senza una direzione:
+  // ogni gruppo nasce e svanisce sul posto (due disegni che si scambiano piano nel tempo)
+  float lv = clamp(lvl / 3.0, 0.0, 1.0);                  // 0 alla tacca 1, 1 alla tacca 4
+  float tt = uTime * EMI_SPEED;
+  float i0 = floor(tt), f = smoothstep(0.0, 1.0, fract(tt));
+  vec2 g = cc * EMI_CLUMP;
+  float n0 = 0.7 * vnoise(g + hash1(i0) * 97.0) + 0.3 * vnoise(g * 2.3 + hash1(i0 + 0.5) * 53.0);
+  float n1 = 0.7 * vnoise(g + hash1(i0 + 1.0) * 97.0) + 0.3 * vnoise(g * 2.3 + hash1(i0 + 1.5) * 53.0);
+  // a metà scambio i due disegni si mediano: si riporta il contrasto, così il numero di gruppi resta costante
+  float clump = 0.5 + (mix(n0, n1, f) - 0.5) / sqrt(f * f + (1.0 - f) * (1.0 - f));
+  // EMI_GAP alto = gruppi più radi e distanziati; salendo di tacca ce ne sono un po' di più
+  float th = EMI_GAP + 0.07 * (1.0 - lv);
+  float prob = 0.9 * smoothstep(th - 0.02, th + 0.02, clump);
+  float keep = hash2(cell + floor(uTime * 0.5 + hash2(cell * 1.7) * 9.0) * 0.37);
+  if (keep > prob) return vec4(0.0);
+  float a = 0.72 * min(1.0, uShow.x * 2.0) * min(1.0, lvl * 2.0);
   return vec4(vec3(1.0, 0.62, 0.875) * a, a);
 }
 `;
