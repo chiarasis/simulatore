@@ -1,5 +1,5 @@
 // Worker: scarica l'OBJ e disegna gli effetti in parallelo, senza bloccare la pagina.
-// Riceve: { N, traffic, meshes, backgrounds }   Restituisce: { fx, meshes?, backgrounds? }
+// Riceve: { N, meshes, backgrounds }   Restituisce: { fx, meshes?, backgrounds? }
 import { loadMappa, meshArrays } from './mappa.js';
 import { buildEffects, composite, strip } from './disegno.js';
 
@@ -13,10 +13,10 @@ if (IN_WORKER) self.onmessage = async (e) => {
   }
 };
 
-export async function prepara({ url, N, traffic, meshes, backgrounds }, onProgress) {
+export async function prepara({ url, N, meshes, backgrounds }, onProgress) {
   const mappa = await loadMappa(url, (p) => onProgress(p * 0.8));
   onProgress(0.82);
-  const fx = buildEffects(mappa, N, traffic);
+  const fx = buildEffects(mappa, N);
   const res = { fx };
   if (backgrounds) {
     res.backgrounds = {};

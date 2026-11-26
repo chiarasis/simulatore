@@ -16,7 +16,7 @@ Il pannello può girare anche su iPad (stessa rete Wi-Fi): l'indirizzo viene sta
 | File | Cosa contiene |
 |---|---|
 | `assets/model/lacchiarella.obj` | Il modello: da qui vengono sia il 3D sia **tutti gli effetti** (non ci sono più immagini PNG) |
-| `assets/traffic.json` | Percorsi dei triangoli del traffico |
+| `assets/traffic.json` | Strade verso il data center, percorse dai pallini della comunità |
 | `index.html`, `js/display.js` | Visualizzazione 3D (colori degli oggetti in `OBJECT_COLORS`) |
 | `panel.html`, `css/panel.css`, `js/panel.js` | Pannello: schermate 1–7 + schermata finale |
 | `js/content.js` | **Testi del pannello**: nome, domanda e scenari di ogni ambito, inquadratura della mini-mappa |
@@ -24,7 +24,10 @@ Il pannello può girare anche su iPad (stessa rete Wi-Fi): l'indirizzo viene sta
 | `js/lavoro.js`, `js/prepara.js` | Il lavoro pesante (lettura dell'OBJ e disegno degli effetti) gira in parallelo, così l'interfaccia non si blocca |
 | `js/modello3d.js` | Costruzione del modello 3D |
 | `js/disegno.js` | **Disegno degli effetti** dalla pianta: colori in `PALETTE`, nuove linee elettriche in `NEW_LINES` |
-| `js/effects.js` | Shader: tempi delle animazioni, colori che cambiano con lo scenario, intermittenze e blackout |
+| `js/effects.js` | Shader: calore (retino che si scalda lentamente), rumore (ondate), emissioni (nuvole di quadratini), valore delle case (rombi), tralicci (corrente che scorre e blackout) |
+| `js/comunita.js` | **Movimento della comunità**: pallini blu (a casa, a passeggio, in coda, in protesta, in partenza); quote e punte per scenario in `COMUNITA` |
+| `js/entita.js` | **Posti di lavoro** (contorno blu, si muovono nel data center e se ne vanno) e **flora e fauna** (verdi: piante ferme, animali che si muovono, se ne vanno o muoiono) |
+| `js/puntini.js` | Forma comune dei pallini (cerchio → stella a punte corte, pieno o con contorno) |
 
 ## Oggetti dell'OBJ usati dagli effetti
 - `calore_2`, `calore_3`, `calore_4` / `rumore2`, `rumore3`, `rumore4`: aree di calore e rumore per gli scenari 2, 3, 4 (nel 3D sono nascoste).

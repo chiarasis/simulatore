@@ -16,7 +16,6 @@ export const PALETTE = {
   rumore: '#982268',
   aria: '#ff9edf',
   lavoro: '#1597b3',
-  crepe: '#3d3d3d',
   traliccio: '#ffb300',
   tralicciCentro: '#d8f20c',
   contorno: '#ffe82e',
@@ -90,6 +89,46 @@ function distance(mask, M) {
     d[i] = v;
   }
   return d;
+}
+
+// Sfocatura (3 passate di box blur separabile) di una griglia M×M: niente bordi netti
+function blur(grid, M, r) {
+  let a = Float32Array.from(grid), b = new Float32Array(M * M);
+  r = Math.max(1, Math.round(r));
+  for (let pass = 0; pass < 3; pass++) {
+    for (let y = 0; y < M; y++) {
+      let acc = 0;
+      for (let x = -r; x <= r; x++) acc += a[y * M + Math.max(0, Math.min(M - 1, x))];
+      for (let x = 0; x < M; x++) {
+        b[y * M + x] = acc / (2 * r + 1);
+        acc += a[y * M + Math.min(M - 1, x + r + 1)] - a[y * M + Math.max(0, x - r)];
+      }
+    }
+    for (let x = 0; x < M; x++) {
+      let acc = 0;
+      for (let y = -r; y <= r; y++) acc += b[Math.max(0, Math.min(M - 1, y)) * M + x];
+      for (let y = 0; y < M; y++) {
+        a[y * M + x] = acc / (2 * r + 1);
+        acc += b[Math.min(M - 1, y + r + 1) * M + x] - b[Math.max(0, y - r) * M + x];
+      }
+    }
+  }
+  return a;
+}
+
+// Campo N×N (0–255) campionato in modo bilineare da una griglia M×M; value(g) → 0–255
+function field(grid, M, N, value) {
+  const out = new Uint8Array(N * N);
+  for (let y = 0; y < N; y++) {
+    const gy = Math.max(0, Math.min(M - 1.001, (y + 0.5) / N * M - 0.5)), y0 = Math.floor(gy), ty = gy - y0;
+    for (let x = 0; x < N; x++) {
+      const gx = Math.max(0, Math.min(M - 1.001, (x + 0.5) / N * M - 0.5)), x0 = Math.floor(gx), tx = gx - x0;
+      const i = y0 * M + x0;
+      const g = (grid[i] * (1 - tx) + grid[i + 1] * tx) * (1 - ty) + (grid[i + M] * (1 - tx) + grid[i + M + 1] * tx) * ty;
+      out[y * N + x] = Math.max(0, Math.min(255, Math.round(value(g))));
+    }
+  }
+  return out;
 }
 
 function sampler(grid, M, scale = 1) {
@@ -298,6 +337,7 @@ function pack(N, chans) {
   const out = new Uint8Array(N * N * 4).fill(255);
   chans.forEach((c, ci) => {
     if (!c) return;
+    if (c instanceof Uint8Array) { for (let i = 0, j = ci; i < c.length; i++, j += 4) out[j] = c[i]; return; }
     const [L, name] = c;
     if (!L.aux[name]) return;
     const d = L.aux[name].getImageData(0, 0, N, N).data;
@@ -320,7 +360,7 @@ const diamond = (x, cx, cy, s) => {
 };
 
 // ════════════════════════════════════════════════════════════════════════════════
-export function buildEffects(m, N = 2048, traffic = null) {
+export function buildEffects(m, N = 2048) {
   const f = N / 2048;   // le misure dei glifi sono pensate per una tavola di 2048 px
   const G = 512;        // risoluzione delle maschere di lavoro
   const R = rng(20251123);
@@ -399,6 +439,43 @@ export function buildEffects(m, N = 2048, traffic = null) {
 
   const out = { origin: O, town: T, townLoops, N };
 
+  // ── Comunità: case, strade del paese e piazza (pallini del movimento della comunità) ──
+  const houseParts = parts(m, 'ABITAZIONI', { withFaces: true });
+  {
+    const nearTown = sampler(grown, G);
+    const cr = rng(4411);
+    const homes = houseParts.map((h) => h.c).filter(([u, v]) => nearTown(u, v));
+    for (let i = homes.length - 1; i > 0; i--) { const j = Math.floor(cr() * (i + 1)); [homes[i], homes[j]] = [homes[j], homes[i]]; }
+    // punti a caso sulle strade (pesati per area), poi diradati
+    const tris = [];
+    let total = 0;
+    for (const p of F.strade) for (let i = 1; i < p.length - 1; i++) {
+      const a = p[0], b = p[i], c = p[i + 1];
+      const area = Math.abs((b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1])) / 2;
+      if (area <= 0) continue;
+      total += area;
+      tris.push([total, a, b, c]);
+    }
+    const streets = [], taken = new Set();
+    for (let t = 0; t < 40000 && tris.length && streets.length < 3000; t++) {
+      const x = cr() * total;
+      let lo = 0, hi = tris.length - 1;
+      while (lo < hi) { const mid = (lo + hi) >> 1; if (tris[mid][0] < x) lo = mid + 1; else hi = mid; }
+      const [, a, b, c] = tris[lo];
+      let r1 = cr(), r2 = cr();
+      if (r1 + r2 > 1) { r1 = 1 - r1; r2 = 1 - r2; }
+      const u = a[0] + (b[0] - a[0]) * r1 + (c[0] - a[0]) * r2, v = a[1] + (b[1] - a[1]) * r1 + (c[1] - a[1]) * r2;
+      if (!nearTown(u, v)) continue;
+      const key = Math.floor(u / 0.004) * 1000 + Math.floor(v / 0.004);
+      if (taken.has(key)) continue;
+      taken.add(key);
+      streets.push([u, v]);
+    }
+    let piazza = T, best = Infinity;
+    for (const p of streets) { const d = Math.hypot(p[0] - T[0], p[1] - T[1]); if (d < best) { best = d; piazza = p; } }
+    out.comunita = { houses: homes.slice(0, 900), streets, piazza, origin: O, town: T, dcRadius: Math.sqrt(on / Math.PI) / G };
+  }
+
   // ════ SALUTE: rumore · calore · aria ════════════════════════════════════════
   {
     const Lcal = new Layer(N), Lrum = new Layer(N), Laria = new Layer(N);
@@ -416,7 +493,7 @@ export function buildEffects(m, N = 2048, traffic = null) {
 
     // Tratteggio viola inclinato, più spesso vicino al data center.
     const angle = Math.PI / 6, dx = Math.cos(angle), dy = -Math.sin(angle);
-    const noiseStrokeFar = 3.7, noiseStrokeExtra = 9.2;
+    const noiseStrokeFar = 3.7, noiseStrokeExtra = 12.2;
     const hatches = [], step = 4 * f;
     for (let offset = -N; offset < N; offset += 11 * f) {
       for (let t = -N; t < N; t += step) {
@@ -482,16 +559,31 @@ export function buildEffects(m, N = 2048, traffic = null) {
       cluster.cells.forEach(([x, y]) => c.rect(x - squareSize / 2, y - squareSize / 2, squareSize, squareSize));
     }, { fill: PALETTE.aria }, { a: enc(cluster.k, cluster.r * 0.92), s: cluster.seed }));
 
+    // Campi morbidi per lo shader (js/effects.js): da quale tacca si scalda / si sente il rumore, senza bordi netti
+    const heatH = blur(Float32Array.from(calZ, (k) => (k < 0 ? 4.5 : k)), G, 0.022 * G);
+    const noiseH = blur(Float32Array.from(noiseZones, (k) => (k < 1 ? 4.5 : k)), G, 0.014 * G);
+    const toByte = (g) => g / 4.5 * 255;
+    // i 5 edifici dentro la sagoma del data center (le parti di DATACENTER tranne la più grande, la sagoma)
+    const dcParts = parts(m, 'DATACENTER', { withFaces: true });
+    const area = (p) => (p.box[2] - p.box[0]) * (p.box[3] - p.box[1]);
+    const silhouette = dcParts.reduce((a, b) => (area(b) > area(a) ? b : a), dcParts[0]);
+    const dcHalls = raster(dcParts.filter((p) => p !== silhouette).map((p) => p.faces), N).map((b) => b * 255);
     out.salute = finish(N, [Lcal, Lrum, Laria, null],
-      [[Lcal, 'a'], [Lrum, 'a'], [Laria, 'a'], null],
-      [null, null, [Laria, 's'], null]);
+      [[Lcal, 'a'], [Lrum, 'a'], [Laria, 'a'], dcHalls],
+      [field(heatH, G, N, toByte), field(noiseH, G, N, toByte), [Laria, 's'], field(dcD, G, N, (g) => g / G / 0.5 * 255)]);
   }
 
-  // ════ ECONOMIA: lavoro · traffico · valore delle case ═══════════════════════
+  // ════ ECONOMIA E COMUNITÀ: lavoro · movimento della comunità · valore delle case ═══════════════════════
   {
-    const Ltown = new Layer(N), Llav = new Layer(N), Lsegni = new Layer(N);
+    const Ltown = new Layer(N), Llav = new Layer(N);
     // La maschera del centro abitato ritaglia i rombi disegnati nello shader.
-    Ltown.draw((c) => tracePolys(c, townLoops, N), { fill: '#fff' }, {});
+    // …e anche attorno a zone commerciali, industrie e cascine
+    const others = raster([F.industrie, F.cascine], G);
+    const dOthers = distance(others, G);
+    const valueMask = new Uint8Array(G * G);
+    for (let i = 0; i < G * G; i++) valueMask[i] = town[i] || dOthers[i] < 0.012 * G ? 1 : 0;
+    const valueLoops = contours(valueMask, G).map((l) => simplifyLoop(l, 0.0025));
+    Ltown.draw((c) => tracePolys(c, valueLoops, N), { fill: '#fff' }, {});
 
     // Posti di lavoro sul sito e nelle immediate vicinanze.
     const jobs = scatter(R, 0.019, (u, v) => dcd(u, v) < 0.036, 12000).map(([u, v]) => {
@@ -505,27 +597,13 @@ export function buildEffects(m, N = 2048, traffic = null) {
         { fill: '#fff', stroke: PALETTE.lavoro, width: 6 * f }, { a: enc(0, j.r), d: enc(j.kd, j.rd) });
     });
 
-    // strade rovinate dai camion (crepe lungo i percorsi del traffico)
-    if (traffic) {
-      const cracks = [];
-      traffic.paths.forEach((p) => {
-        resample(p.points, 0.02, false).pts.forEach((q, i) => {
-          if (i === 0) return;
-          cracks.push({ ...q, k: i % 2 ? 2 : 3, d: dcd(q.p[0], q.p[1]) });
-        });
-      });
-      order(cracks).forEach((q) => {
-        const x = q.p[0] * N, y = q.p[1] * N, nx = -q.dir[1], ny = q.dir[0], s = 13 * f, t = 4.5 * f;
-        Lsegni.draw((c) => {
-          c.moveTo(x - nx * s, y - ny * s);
-          c.lineTo(x - nx * s / 3 + q.dir[0] * t, y - ny * s / 3 + q.dir[1] * t);
-          c.lineTo(x + nx * s / 3 - q.dir[0] * t, y + ny * s / 3 - q.dir[1] * t);
-          c.lineTo(x + nx * s, y + ny * s);
-        }, { stroke: PALETTE.crepe, width: 2.8 * f }, { a: enc(q.k, q.r) });
-      });
-    }
-    out.economia = finish(N, [Ltown, null, Llav, Lsegni],
-      [null, null, [Llav, 'a'], [Lsegni, 'a']],
+    out.lavoro = {
+      origin: O,
+      jobs: jobs.map((j) => ({ u: j.u, v: j.v, r: j.r, kd: j.kd, rd: j.rd ?? 0 })),
+      spots: scatter(R, 0.006, (u, v) => dcd(u, v) < 0.03, 8000),
+    };
+    out.economia = finish(N, [Ltown, null, Llav, null],
+      [null, null, [Llav, 'a'], null],
       [[Llav, 'd'], null, null, null]);
   }
 
@@ -534,7 +612,7 @@ export function buildEffects(m, N = 2048, traffic = null) {
     const Lbol = new Layer(N), Lcont = new Layer(N), Ltr = new Layer(N);
     // Un ordine casuale e stabile per ogni edificio.
     const billRandom = rng(9182);
-    for (const house of parts(m, 'ABITAZIONI', { withFaces: true })) {
+    for (const house of houseParts) {
       const rank = billRandom();
       Lbol.draw((c) => tracePolys(c, house.faces, N), { fill: '#fff', stroke: '#fff', width: 2.1 * f, pad: 0 },
         { a: enc(0, rank * 0.92), s: Math.round(rank * 255) });
@@ -624,8 +702,11 @@ export function buildEffects(m, N = 2048, traffic = null) {
     // nuove linee: prima attorno al data center, poi verso il paese, poi su tutto il comune
     NEW_LINES.forEach(({ k, pts }) => line(pts, k, 0.045, false));
 
+    // fase lungo le linee: lo shader fa scorrere la corrente verso il data center
+    const phase = (u, v) => Math.round((((dcd(u, v) / 0.09) % 1) + 1) % 1 * 255);
     order(items).sort((a, b) => b.k - a.k).forEach((it) => {
       const code = { a: enc(it.k, it.r * 0.92) };
+      if (it.type === 'x') code.f = phase(it.u, it.v);
       if (it.type === 'x') {
         const x = it.u * N, y = it.v * N, s = 12 * f, o = 6 * f;
         Ltr.draw((c) => { for (const [ax, ay] of [[-o, -o], [o, o], [-o, o], [o, -o]]) diamond(c, x + ax, y + ay, s); }, { fill: PALETTE.traliccio }, code);
@@ -633,16 +714,17 @@ export function buildEffects(m, N = 2048, traffic = null) {
       } else {
         const ax = it.a[0] * N, ay = it.a[1] * N, bx = it.b[0] * N, by = it.b[1] * N;
         const L = Math.hypot(bx - ax, by - ay), n = Math.max(1, Math.round(L / (4.5 * f)));
-        for (const col of [0, 1]) {
-          Ltr.draw((c) => {
-            for (let i = col; i <= n; i += 2) diamond(c, ax + (bx - ax) * i / n, ay + (by - ay) * i / n, 5 * f);
-          }, { fill: col ? PALETTE.traliccio : PALETTE.tralicciCentro }, code);
+        for (let i = 0; i <= n; i++) {
+          const t = i / n;
+          Ltr.draw((c) => diamond(c, ax + (bx - ax) * t, ay + (by - ay) * t, 5 * f),
+            { fill: i % 2 ? PALETTE.traliccio : PALETTE.tralicciCentro },
+            { ...code, f: phase(it.a[0] + (it.b[0] - it.a[0]) * t, it.a[1] + (it.b[1] - it.a[1]) * t) });
         }
       }
     });
     out.energia = finish(N, [Lbol, Lcont, Ltr, null],
       [[Lbol, 'a'], [Lcont, 'a'], [Ltr, 'a'], null],
-      [[Lbol, 's'], [Lcont, 's'], null, null]);
+      [[Lbol, 's'], [Lcont, 's'], [Ltr, 'f'], null]);
   }
 
   // ════ AMBIENTE: suolo · animali e piante · acqua sotto terra ════════════════
@@ -721,6 +803,7 @@ export function buildEffects(m, N = 2048, traffic = null) {
     scatter(R, 0.04, (u, v) => builtNear(u, v) > 0.008 && !campi(u, v) && dcd(u, v) > 0.01 && dcd(u, v) < 0.07 && !inTown(u, v), 1500)
       .forEach(([u, v]) => fl.push({ u, v, k: 0, d: dcd(u, v), kd: 1, rnd: R() }));
     order(fl); order(fl, 'kd', 'd', 'rd');
+    out.flora = { origin: O, items: fl.map((p) => ({ u: p.u, v: p.v, k: p.k, r: p.r, kd: p.kd, rd: p.rd ?? 0, animal: p.rnd < 0.5 })) };
     fl.forEach((p) => {
       const x = p.u * N, y = p.v * N, r = 13 * f;
       Lflo.draw((c) => { c.moveTo(x + r, y); c.arc(x, y, r, 0, TAU); }, { fill: '#fff', stroke: PALETTE.flora, width: 6 * f },

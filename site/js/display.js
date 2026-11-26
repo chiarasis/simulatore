@@ -5,7 +5,8 @@ import { buildMeshes } from './modello3d.js';
 import { preparaEffetti } from './prepara.js';
 import { createSync } from './sync.js';
 import { projectionForSlot, projectionFromSearch } from './proiezioni.js';
-import { loadTraffic, createTrafficMesh } from './traffic.js';
+import { loadPaths, createComunitaMesh } from './comunita.js';
+import { createJobsMesh, createFloraMesh } from './entita.js';
 
 // ── Colori degli oggetti del modello OBJ (nomi degli oggetti in Blender) ───────
 const OBJECT_COLORS = {
@@ -147,16 +148,19 @@ const progress = (p) => {
   pbar.style.width = v + '%';
 };
 
-let traffic = null;
-loadTraffic().then(async (tdata) => {
+let comunita = null, lavoro = null, flora = null;
+loadPaths().then(async (tdata) => {
   // modello ed effetti vengono preparati in parallelo (js/lavoro.js): la pagina non si blocca
-  const { fx, meshes } = await preparaEffetti({ N: projection ? 1024 : 2048, traffic: tdata, meshes: true }, (p) => {
+  const { fx, meshes } = await preparaEffetti({ N: projection ? 1024 : 2048, meshes: true }, (p) => {
     if (p > 0.8) ltext.firstChild.textContent = 'Preparazione degli effetti… ';
     progress(p);
   });
-  uniforms = effectUniforms(makeEffectTextures(fx, renderer), fx.origin, projection?.effect);
-  traffic = createTrafficMesh(tdata, { plane: 'xz', scale: 0.5, lift: 0.0012 });
-  scene.add(traffic, createEmissionsLayer(uniforms, { ground: true, lift: 0.0012 }));
+  uniforms = effectUniforms(makeEffectTextures(fx, renderer), fx.origin, projection?.effect, fx.town);
+  const dots = { plane: 'xz', scale: 0.5, lift: 0.0012 };
+  comunita = createComunitaMesh(tdata.paths, fx.comunita, dots);
+  lavoro = createJobsMesh(fx.lavoro, dots);
+  flora = createFloraMesh(fx.flora, dots);
+  scene.add(comunita, lavoro, flora, createEmissionsLayer(uniforms, { ground: true, lift: 0.0012 }));
   const obj = buildMeshes(meshes);
   const layerOrder = Object.keys(OBJECT_COLORS);
   obj.traverse((m) => {
@@ -184,10 +188,13 @@ const clock = new THREE.Clock();
 function frame() {
   const dt = Math.min(clock.getDelta(), 0.1);
   if (uniforms) {
-    advance(uniforms.uStep.value, target, uniforms.uShow.value, show, dt);
+    advance(uniforms.uStep.value, target, uniforms.uShow.value, show, dt, uniforms.uSlow.value);
     uniforms.uTime.value = clock.elapsedTime;
-    const trafficVisibility = !projection || projection.effect === 7 ? uniforms.uShow.value.y : 0;
-    traffic.userData.update(dt, uniforms.uStep.value.y, trafficVisibility);
+    const step = uniforms.uStep.value, vis = uniforms.uShow.value;
+    const only = (effect, v) => (!projection || projection.effect === effect ? v : 0);
+    comunita.userData.update(dt, step.y, only(7, vis.y));
+    lavoro.userData.update(dt, step.y, only(6, vis.y));
+    flora.userData.update(dt, step.w, only(4, vis.w));
   }
   controls.update();
   renderer.render(scene, camera);

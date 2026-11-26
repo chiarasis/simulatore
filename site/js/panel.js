@@ -4,7 +4,8 @@ import { makeEffectTextures, effectUniforms, createEmissionsLayer, FX_GLSL, adva
 import { preparaEffetti } from './prepara.js';
 import { createSync } from './sync.js';
 import { projectionWindows } from './proiezioni.js';
-import { loadTraffic, createTrafficMesh } from './traffic.js';
+import { loadPaths, createComunitaMesh } from './comunita.js';
+import { createJobsMesh, createFloraMesh } from './entita.js';
 
 const IDLE_RESET_MS = 3 * 60 * 1000; // dopo 3 minuti senza interazioni torna alla copertina
 const TICKS = SETTINGS.ticks;        // 3 → posizioni 0, 1, 2, 3
@@ -229,14 +230,14 @@ function applyView() {
 }
 
 const goalShow = new THREE.Vector4();
-let traffic = null;
+let comunita = null, lavoro = null, flora = null;
 
 // modello ed effetti vengono preparati in parallelo (js/lavoro.js): i bottoni rispondono subito
-loadTraffic().then(async (tdata) => {
-  const { fx, backgrounds } = await preparaEffetti({ N: 1024, traffic: tdata, backgrounds: BACKGROUNDS });
+loadPaths().then(async (tdata) => {
+  const { fx, backgrounds } = await preparaEffetti({ N: 1024, backgrounds: BACKGROUNDS });
   paintBackgrounds(fx.N, backgrounds);
   const tex = makeEffectTextures(fx, renderer);
-  uniforms = { ...effectUniforms(tex, fx.origin), uBase: { value: tex.basemap } };
+  uniforms = { ...effectUniforms(tex, fx.origin, -1, fx.town), uBase: { value: tex.basemap } };
   const geo = new THREE.PlaneGeometry(1, 1);
   geo.translate(0.5, 0.5, 0);
   const mat = new THREE.ShaderMaterial({
@@ -256,8 +257,11 @@ loadTraffic().then(async (tdata) => {
       }`,
   });
   scene.add(new THREE.Mesh(geo, mat));
-  traffic = createTrafficMesh(tdata, { plane: 'xy', scale: 1, lift: 0.01 });
-  scene.add(traffic, createEmissionsLayer(uniforms));
+  const dots = { plane: 'xy', scale: 1, lift: 0.01 };
+  comunita = createComunitaMesh(tdata.paths, fx.comunita, dots);
+  lavoro = createJobsMesh(fx.lavoro, dots);
+  flora = createFloraMesh(fx.flora, dots);
+  scene.add(comunita, lavoro, flora, createEmissionsLayer(uniforms));
   cam.position.z = 0.5;
   applyView();
   loop();
@@ -298,9 +302,13 @@ function loop() {
     applyView();
   }
   lastActive = focus;
-  advance(u.uStep.value, goal, u.uShow.value, goalShow, dt);
+  advance(u.uStep.value, goal, u.uShow.value, goalShow, dt, u.uSlow.value);
   u.uTime.value = clock.elapsedTime;
-  if (traffic) traffic.userData.update(dt, u.uStep.value.y, u.uShow.value.y);
+  if (comunita) {
+    comunita.userData.update(dt, u.uStep.value.y, u.uShow.value.y);
+    lavoro.userData.update(dt, u.uStep.value.y, u.uShow.value.y);
+    flora.userData.update(dt, u.uStep.value.w, u.uShow.value.w);
+  }
   renderer.render(scene, cam);
   requestAnimationFrame(loop);
 }

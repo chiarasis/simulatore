@@ -2,7 +2,7 @@
 export const PROJECTIONS = {
   salute: [[0, 'Calore'], [1, 'Rumore'], [2, 'Emissioni']],
   ambiente: [[3, 'Consumo di suolo'], [4, 'Flora e fauna'], [5, 'Falda']],
-  economia: [[6, 'Posti di lavoro'], [7, 'Traffico'], [8, 'Svalutazione immobiliare']],
+  economia: [[6, 'Posti di lavoro'], [7, 'Movimento della comunità'], [8, 'Svalutazione immobiliare']],
   energia: [[9, 'Pressione sulle case'], [10, 'Bollette'], [11, 'Tralicci']],
 };
 
