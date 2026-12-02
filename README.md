@@ -10,6 +10,8 @@ Simulatore 3D di Lacchiarella con pannello di controllo interattivo.
 
 Sul sito pubblico, usa **Apri il pannello di controllo** per sincronizzare pannello e vista 3D in due finestre dello stesso browser. La versione pubblica usa font di sistema. Per sincronizzare dispositivi sulla stessa rete, avvia il server locale.
 
+Se `actions/configure-pages` fallisce con `Get Pages site failed` o `Not Found`, verifica che in **Settings → Pages → Build and deployment → Source** sia selezionato **GitHub Actions**. Per modificare la sorgente servono i permessi di amministratore o maintainer. Dopo aver salvato, puoi riavviare l'ultima esecuzione con **Re-run all jobs** dalla scheda **Actions**. [Documentazione GitHub](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site)
+
 ## Avvio locale
 
 Esegui dalla radice del repository:
