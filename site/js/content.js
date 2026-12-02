@@ -1,5 +1,5 @@
 //  TESTI DEL PANNELLO
-//  Ogni ambito ha 4 scenari, uno per ciascuna tacca dello slider (0, 1, 2, 3 = scenari 1–4).
+//  Ogni ambito ha 4 scenari, associati ai valori 0, 1, 2 e 3 dello slider.
 //  question: compare sotto il nome dell'ambito, sopra lo slider.
 //  effects: ordine degli effetti (= ordine dei punti di ogni scenario).
 
@@ -77,5 +77,5 @@ export const MINIMAP_VIEW = {
 };
 
 export const SETTINGS = {
-  ticks: 3,              // tacche dopo lo 0 (4 posizioni in tutto)
+  maxLevel: 3,           // estremo superiore dello slider
 };

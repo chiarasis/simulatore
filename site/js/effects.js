@@ -9,11 +9,7 @@ import * as THREE from 'three';
 export const CAT_KEYS = ['salute', 'economia', 'energia', 'ambiente']; // = componenti x,y,z,w
 
 // Velocità delle animazioni
-const STEP_SPEED = 1.6; // tacche al secondo
 const SHOW_SPEED = 0.9; // comparsa di un ambito (0→1) al secondo
-const SLOW_UP = 0.45;   // ondata di calore: si forma lentamente (P al secondo)
-const SLOW_DOWN = 0.9;  // …e si ritira un po' più in fretta
-
 export function makeEffectTextures(fx, renderer) {
   const aniso = renderer ? Math.min(8, renderer.capabilities.getMaxAnisotropy()) : 1;
   const tex = {};
@@ -54,7 +50,6 @@ export function effectUniforms(tex, origin, effect = -1, town = origin) {
     uAC: { value: tex.ambiente.C }, uAA: { value: tex.ambiente.A }, uAB: { value: tex.ambiente.B },
     uStep: { value: new THREE.Vector4(0, 0, 0, 0) }, // tacca (0–3), animata
     uShow: { value: new THREE.Vector4(0, 0, 0, 0) }, // visibilità dell'ambito (0–1), animata
-    uSlow: { value: new THREE.Vector4(0, 0, 0, 0) }, // P = visibilità × (tacca + 1), che segue lentamente (calore)
     uTime: { value: 0 },
     uEffect: { value: effect },
     uOrigin: { value: new THREE.Vector2(...origin) },
@@ -69,7 +64,6 @@ uniform sampler2D uNC; uniform sampler2D uNA; uniform sampler2D uNB;
 uniform sampler2D uAC; uniform sampler2D uAA; uniform sampler2D uAB;
 uniform vec4 uStep;
 uniform vec4 uShow;
-uniform vec4 uSlow;
 uniform float uTime;
 uniform vec2 uTown;
 uniform int uEffect;
@@ -152,7 +146,7 @@ vec3 applyEffects(vec3 col, vec2 uv) {
   // Dal livello più basso al più alto.
   if (uShow.x > 0.001) {
     // Calore: retino di pallini su griglia; la dimensione dei pallini disegna le zone più calde.
-    // L'ondata si forma lentamente (uSlow) e le macchie calde si spostano e respirano piano.
+    // L'estensione segue lo slider e le macchie calde si spostano e respirano piano.
     if (allowsEffect(0)) {
       const float pitch = 7.0 / 2048.0;
       vec2 cc = (floor(uv / pitch) + 0.5) * pitch;
@@ -160,7 +154,7 @@ vec3 applyEffects(vec3 col, vec2 uv) {
       // segue le zone di calore (tacche 2, 3, 4); il bordo è sfumato e un po' irregolare
       float blobs = fbm(cc * 9.0 + vec2(uTime * 0.012, -uTime * 0.009));
       // resta dentro l'area: il bordo si sfuma solo verso l'interno, con un'irregolarità morbida
-      float heat = smoothstep(h + 0.05, h + 0.75, uSlow.x - 0.35 * blobs);
+      float heat = smoothstep(h + 0.05, h + 0.75, p.x - 0.35 * blobs);
       float far = smoothstep(0.10, 0.45, texture(uSB, cc).a * 0.5);
       float swell = 0.5 + 0.5 * sin(uTime * 0.35 + blobs * 6.0);
       // più macchie: dentro le zone il retino ha chiazze più piene e più vuote; fuori qualche chiazza isolata
@@ -180,7 +174,7 @@ vec3 applyEffects(vec3 col, vec2 uv) {
         vec2 c2 = floor(uv / pitch) * pitch;                 // centri sfalsati di mezzo passo
         float h2 = texture(uSB, c2).r * 4.5;
         float b2 = fbm(c2 * 9.0 + vec2(uTime * 0.012, -uTime * 0.009));
-        float heat2 = smoothstep(h2 + 0.05, h2 + 0.75, uSlow.x - 0.35 * b2);
+        float heat2 = smoothstep(h2 + 0.05, h2 + 0.75, p.x - 0.35 * b2);
         float rad2 = pitch * 0.42 * clamp(heat2 * close * (0.7 + 0.4 * b2), 0.0, 1.0);
         float dot2 = 1.0 - smoothstep(rad2 - soft, rad2 + soft, length(uv - c2));
         if (rad2 > pitch * 0.05) col = over(col, vec4(1.0, 0.353, 0.212, 1.0), dot2 * 0.95);
@@ -189,12 +183,12 @@ vec3 applyEffects(vec3 col, vec2 uv) {
       // i 5 edifici del data center diventano rossi incandescenti salendo di livello
       float hall = texture(uSA, uv).a;
       if (hall > 0.5) {
-        float t = clamp((uSlow.x - 0.6) / 3.4, 0.0, 1.0);
+        float t = clamp((p.x - 0.6) / 3.4, 0.0, 1.0);
         // rosso scuro, sempre più profondo e acceso (senza arrivare all'arancio)
         vec3 glow = t < 0.5 ? mix(vec3(0.86, 0.36, 0.30), vec3(0.76, 0.16, 0.10), t / 0.5)
                             : mix(vec3(0.76, 0.16, 0.10), vec3(0.64, 0.06, 0.04), (t - 0.5) / 0.5);
         glow *= 0.94 + 0.06 * sin(uTime * (1.5 + 2.5 * t) + uv.x * 300.0);   // brace che tremola
-        col = over(col, vec4(glow, 1.0), smoothstep(0.15, 0.6, uSlow.x));
+        col = over(col, vec4(glow, 1.0), smoothstep(0.15, 0.6, p.x));
       }
     }
     // Rumore: tratteggio di linee dritte inclinate, intere e ferme; la traccia è più spessa vicino al
@@ -329,8 +323,8 @@ vec4 emissions(vec2 uv) {
   float th = EMI_GAP + 0.07 * (1.0 - lv);
   float prob = 0.9 * smoothstep(th - 0.02, th + 0.02, clump);
   float keep = hash2(cell + floor(uTime * 0.5 + hash2(cell * 1.7) * 9.0) * 0.37);
-  if (keep > prob) return vec4(0.0);
-  float a = 0.72 * min(1.0, uShow.x * 2.0) * min(1.0, lvl * 2.0);
+  float coverage = smoothstep(0.0, 0.04, prob - keep);
+  float a = 0.72 * min(1.0, uShow.x * 2.0) * min(1.0, lvl * 2.0) * coverage;
   return vec4(vec3(1.0, 0.62, 0.875) * a, a);
 }
 `;
@@ -368,16 +362,10 @@ export function createEmissionsLayer(uniforms, { ground = false, lift = 0.01 } =
   return mesh;
 }
 
-// Avanza tacche e visibilità verso i valori scelti
-export function advance(step, stepTarget, show, showTarget, dt, slow = null) {
+// La posizione segue lo slider. La visibilità sfuma quando cambia l'ambito.
+export function advance(step, stepTarget, show, showTarget, dt) {
+  step.copy(stepTarget);
   for (let i = 0; i < 4; i++) {
-    if (slow) {
-      const goal = show.getComponent(i) * (step.getComponent(i) + 1), c = slow.getComponent(i);
-      const d = (goal > c ? SLOW_UP : SLOW_DOWN) * dt;
-      slow.setComponent(i, Math.abs(goal - c) <= d ? goal : c + Math.sign(goal - c) * d);
-    }
-    const c = step.getComponent(i), t = stepTarget.getComponent(i), d = STEP_SPEED * dt;
-    step.setComponent(i, Math.abs(t - c) <= d ? t : c + Math.sign(t - c) * d);
     const sc = show.getComponent(i), st = showTarget.getComponent(i), sd = SHOW_SPEED * dt;
     show.setComponent(i, Math.abs(st - sc) <= sd ? st : sc + Math.sign(st - sc) * sd);
   }

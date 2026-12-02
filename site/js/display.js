@@ -57,7 +57,7 @@ window.addEventListener('resize', resize);
 resize();
 
 // ── Stato ricevuto dal pannello ─────────────────────────────────────────────────
-// steps: tacca 0–3 per ambito · show: ambiti da mostrare (solo quelli toccati;
+// steps: posizione continua 0–3 per ambito · show: ambiti da mostrare (solo quelli toccati;
 // mentre si muove uno slider, solo quell'ambito)
 const target = new THREE.Vector4(0, 0, 0, 0);
 let projection = projectionFromSearch(location.search);
@@ -188,7 +188,7 @@ const clock = new THREE.Clock();
 function frame() {
   const dt = Math.min(clock.getDelta(), 0.1);
   if (uniforms) {
-    advance(uniforms.uStep.value, target, uniforms.uShow.value, show, dt, uniforms.uSlow.value);
+    advance(uniforms.uStep.value, target, uniforms.uShow.value, show, dt);
     uniforms.uTime.value = clock.elapsedTime;
     const step = uniforms.uStep.value, vis = uniforms.uShow.value;
     const only = (effect, v) => (!projection || projection.effect === effect ? v : 0);

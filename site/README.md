@@ -24,7 +24,7 @@ Il pannello può girare anche su iPad (stessa rete Wi-Fi): l'indirizzo viene sta
 | `js/lavoro.js`, `js/prepara.js` | Il lavoro pesante (lettura dell'OBJ e disegno degli effetti) gira in parallelo, così l'interfaccia non si blocca |
 | `js/modello3d.js` | Costruzione del modello 3D |
 | `js/disegno.js` | **Disegno degli effetti** dalla pianta: colori in `PALETTE`, nuove linee elettriche in `NEW_LINES` |
-| `js/effects.js` | Shader: calore (retino che si scalda lentamente), rumore (ondate), emissioni (nuvole di quadratini), valore delle case (rombi), tralicci (corrente che scorre e blackout) |
+| `js/effects.js` | Shader: calore (retino che segue lo slider), rumore (ondate), emissioni (nuvole di quadratini), valore delle case (rombi), tralicci (corrente che scorre e blackout) |
 | `js/comunita.js` | **Movimento della comunità**: pallini blu (a casa, a passeggio, in coda, in protesta, in partenza); quote e punte per scenario in `COMUNITA` |
 | `js/entita.js` | **Posti di lavoro** (contorno blu, si muovono nel data center e se ne vanno) e **flora e fauna** (verdi: piante ferme, animali che si muovono, se ne vanno o muoiono) |
 | `js/puntini.js` | Forma comune dei pallini (cerchio → stella a punte corte, pieno o con contorno) |
@@ -40,7 +40,6 @@ Se modifichi l'OBJ in Blender (mantenendo questi nomi), gli effetti si ridisegna
 
 ## Come funzionano gli effetti
 Ogni elemento sa in quale scenario compare (o scompare, o cambia colore) e quanto è lontano dal data center.
-Quando si sposta uno slider, il passaggio è animato: parte dal data center e si allarga.
-Anche il primo tocco su un ambito è animato: l'effetto si costruisce dallo scenario 1.
+Gli effetti seguono la posizione continua dello slider. Il testo a destra mostra lo scenario più vicino, passando al successivo a metà strada tra i due valori di riferimento. Quando si attiva un ambito, i suoi effetti compaiono gradualmente.
 
 Per controllare gli effetti dall'alto: **http://localhost:8080/#alto**

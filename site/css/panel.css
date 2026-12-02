@@ -54,7 +54,6 @@ html, body { margin: 0; height: 100%; background: var(--paper); overflow: hidden
 .cat .question { position: absolute; left: 72px; top: 40px; font-size: 17.5px; line-height: 1.2; font-weight: 400; }
 .cat .hit { position: absolute; left: 40px; right: 30px; top: 66px; height: 60px; cursor: pointer; touch-action: none; }
 .cat .track { position: absolute; left: 72px; top: 82px; width: 541px; height: 14px; background: var(--grey); }
-.cat .tick { position: absolute; top: -5px; width: 3px; height: 24px; background: var(--ink); margin-left: -1.5px; }
 .cat .handle { position: absolute; top: 89px; width: 28px; height: 28px; margin: -14px 0 0 -14px; background: var(--ink); transform: rotate(45deg);
   transition: background .2s; pointer-events: none; }
 .cat.touched .handle { background: var(--red); }

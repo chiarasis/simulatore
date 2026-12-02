@@ -25,12 +25,30 @@ export function createSync(onMessage) {
     }).catch(() => {});
   }
 
+  // Invia in ordine e conserva solo lo stato più recente mentre un invio è in corso.
+  const pending = [];
+  let sending = false;
+  async function sendPending() {
+    sending = true;
+    while (pending.length) {
+      const message = pending.shift();
+      await fetch('api/send', {
+        method: 'POST', body: JSON.stringify(message), keepalive: true,
+      }).catch(() => {});
+    }
+    sending = false;
+  }
+
   let n = 0;
   return {
     send(msg) {
       const m = { ...msg, from: ID, id: ID + ':' + (n++) };
       if (bc) bc.postMessage(m);
-      if (server) fetch('api/send', { method: 'POST', body: JSON.stringify(m), keepalive: true }).catch(() => {});
+      if (server) {
+        if (m.type === 'state' && pending.at(-1)?.type === 'state') pending[pending.length - 1] = m;
+        else pending.push(m);
+        if (!sending) sendPending();
+      }
     },
   };
 }

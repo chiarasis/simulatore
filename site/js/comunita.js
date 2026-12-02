@@ -126,7 +126,7 @@ export function createComunitaMesh(paths, town, { plane = 'xz', scale = 1, lift 
     role: null, phase: null, route: [], speed: 0, wait: 0, spike: 0, alpha: 0, active: false, group: null,
   }));
   let groups = [];
-  let level = -1;
+  let initialized = false;
   let time = 0;
 
   const go = (a, route, speed) => { a.route = route; a.speed = speed * a.speedK; };
@@ -157,26 +157,41 @@ export function createComunitaMesh(paths, town, { plane = 'xz', scale = 1, lift 
     return [piazza[0] + Math.cos(ang) * r, piazza[1] + Math.sin(ang) * r];
   };
 
-  function assignRoles(lvl) {
-    const quotas = C.roles[lvl];
-    const n = C.count[lvl];
-    agents.forEach((a) => {
+  function assignRoles(quotas, n, spread) {
+    const limits = [];
+    let total = 0;
+    for (const role of ROLE_ORDER) {
+      total += quotas[role];
+      limits.push(total);
+    }
+    const marchers = [];
+    const queued = [];
+    const occupied = new Set();
+    for (const a of agents) {
       const wasActive = a.active;
       a.active = a.i < n;
-      if (!a.active) return;
-      let acc = 0, role = 'home';
-      for (const r of ROLE_ORDER) { acc += quotas[r] || 0; if (a.rank < acc) { role = r; break; } }
-      if (!wasActive && a.x !== null && a.alpha < 0.05) { a.x = a.home[0]; a.y = a.home[1]; } // ricompare a casa
-      if (role !== a.role || role === 'protest' || role === 'stuck') {
-        a.role = role; a.phase = null; a.route = []; a.wait = 0; a.group = null;
+      if (!a.active) {
+        a.group = null;
+        a.slot = null;
+        continue;
       }
+      const role = ROLE_ORDER[limits.findIndex((limit) => a.rank < limit)] || 'home';
+      if (!wasActive && a.alpha < 0.05) { a.x = a.home[0]; a.y = a.home[1]; }
+      if (!wasActive || role !== a.role) {
+        a.role = role; a.phase = null; a.route = []; a.wait = 0; a.group = null; a.slot = null;
+      }
+      if (role === 'protest' && !a.group) marchers.push(a);
+      if (role === 'stuck') {
+        if (a.slot) occupied.add(a.slot.index);
+        else queued.push(a);
+      }
+    }
+    // Chi cambia ruolo lascia il proprio gruppo, gli altri proseguono il percorso.
+    groups = groups.filter((g) => {
+      g.members = g.members.filter((a) => a.group === g);
+      return g.members.length;
     });
-    // corteo: gruppetti di 3–7 che si radunano in paese e vanno insieme al data center
-    groups = [];
-    // ordinati per distanza dal sito: chi è già lì resta insieme, chi è in paese parte insieme
-    const marchers = agents.filter((a) => a.active && a.role === 'protest')
-      .sort((a, b) => Math.hypot(a.x - O[0], a.y - O[1]) - Math.hypot(b.x - O[0], b.y - O[1]));
-    const spread = C.dcSpread[lvl];
+    marchers.sort((a, b) => Math.hypot(a.x - O[0], a.y - O[1]) - Math.hypot(b.x - O[0], b.y - O[1]));
     for (let i = 0; i < marchers.length;) {
       const size = Math.min(marchers.length - i, 3 + Math.floor(Math.random() * 5));
       const members = marchers.slice(i, i + size);
@@ -197,11 +212,13 @@ export function createComunitaMesh(paths, town, { plane = 'xz', scale = 1, lift 
       groups.push(grp);
     }
     // coda sulla strada del cantiere: posti in fila nel tratto vicino al data center
-    const queue = agents.filter((a) => a.active && a.role === 'stuck');
-    queue.forEach((a, k) => {
-      const p = dcPaths[k % dcPaths.length];
-      a.slot = { p, d: p.length - 0.03 - Math.floor(k / dcPaths.length) * 0.0085 - Math.random() * 0.002 };
-    });
+    let index = 0;
+    for (const a of queued) {
+      while (occupied.has(index)) index++;
+      const p = dcPaths[index % dcPaths.length];
+      a.slot = { p, index, d: p.length - 0.03 - Math.floor(index / dcPaths.length) * 0.0085 - Math.random() * 0.002 };
+      index++;
+    }
   }
 
   // comportamento quando la tappa è finita
@@ -298,51 +315,58 @@ export function createComunitaMesh(paths, town, { plane = 'xz', scale = 1, lift 
     if (L <= st) { a.x = tx; a.y = ty; } else { a.x += a.hx * st; a.y += a.hy * st; }
   }
 
-  function targetSpike(a, lvl) {
+  function targetSpike(a, profile) {
     let s = 0;
-    const worried = a.worry < C.worried[lvl];
-    if (a.role === 'home') s = worried ? C.spikeWorried[lvl] * 0.7 : 0;
-    else if (a.role === 'stroll') s = worried ? C.spikeWorried[lvl] : 0;
-    else if (a.role === 'visit' || a.role === 'stuck') s = C.spikeWorried[lvl];
-    else s = C.spikeProtest[lvl];
-    if (lvl > 0) s += C.nearDC * clamp01(1 - (Math.hypot(a.x - O[0], a.y - O[1]) - dcR) / 0.12);
+    const worried = clamp01((profile.worried - a.worry) / 0.04);
+    if (a.role === 'home') s = worried * profile.spikeWorried * 0.7;
+    else if (a.role === 'stroll') s = worried * profile.spikeWorried;
+    else if (a.role === 'visit' || a.role === 'stuck') s = profile.spikeWorried;
+    else s = profile.spikeProtest;
+    s += profile.nearDC * clamp01(1 - (Math.hypot(a.x - O[0], a.y - O[1]) - dcR) / 0.12);
     return Math.min(1, s);
   }
 
-  // s = tacca (0–3, anche frazionaria durante il passaggio) · vis = visibilità dell'ambito (0–1)
+  // s = posizione continua (0–3) · vis = visibilità dell'ambito (0–1)
   mesh.userData.update = (dt, s, vis) => {
-    vis = +vis;
     mesh.visible = vis > 0.001;
     if (!mesh.visible) return;
     time += dt;
-    const lvl = Math.max(0, Math.min(3, Math.round(s)));
-    if (lvl !== level) {
-      const first = level < 0;
-      level = lvl;
-      if (first) agents.forEach((a) => { a.x = a.home[0]; a.y = a.home[1]; });
-      assignRoles(lvl);
-      if (first) agents.forEach((a) => {
+    const lo = Math.floor(s);
+    const hi = Math.min(lo + 1, 3);
+    const t = s - lo;
+    const blend = (a, b) => a + (b - a) * t;
+    const value = (values) => blend(values[lo], values[hi]);
+    const count = value(C.count);
+    const quotas = Object.fromEntries(ROLE_ORDER.map((role) =>
+      [role, blend(C.roles[lo][role] || 0, C.roles[hi][role] || 0)]));
+    assignRoles(quotas, count, value(C.dcSpread));
+    if (!initialized) {
+      initialized = true;
+      agents.forEach((a) => {
         if (a.role === 'stroll') { const st = pick(streets); a.x = st[0]; a.y = st[1]; }
-        if (a.active) a.alpha = 1;
       });
     }
+    const profile = {
+      worried: value(C.worried), spikeWorried: value(C.spikeWorried),
+      spikeProtest: value(C.spikeProtest), nearDC: C.nearDC * clamp01(s),
+    };
     updateGroups(dt);
-    const shown = Math.round(C.count[lvl] * clamp01(vis));
+    const shown = count * clamp01(vis);
     let k = 0;
     for (const a of agents) {
       if (!a.active && a.alpha <= 0.001) continue;
-      if (a.group && a.role === 'protest') moveMember(a, dt);
-      else if (move(a, dt)) plan(a, dt);
+      if (a.group) moveMember(a, dt);
+      else if (move(a, dt) && a.active) plan(a, dt);
 
       // opacità: compare/scompare; chi lascia il paese svanisce verso la fine della strada
-      let goal = a.active && a.i < shown ? 1 : 0;
+      let goal = clamp01(shown - a.i);
       if (a.role === 'leave' && a.active) {
         if (a.phase === 'gone') goal = 0;
         else if (a.phase === 'out' && a.route.length === 1) goal = Math.min(goal, clamp01(Math.hypot(a.x - a.route[0][0], a.y - a.route[0][1]) / 0.06));
         else if (a.wait > 0) goal = 0;
       }
       a.alpha += (goal - a.alpha) * Math.min(1, dt * 2.5);
-      a.spike += (targetSpike(a, lvl) - a.spike) * Math.min(1, dt * 1.2);
+      a.spike += (targetSpike(a, profile) - a.spike) * Math.min(1, dt * 1.2);
       if (a.alpha < 0.01) continue;
 
       // vibrazione (cresce con le punte) e leggero movimento sul posto per chi è in casa

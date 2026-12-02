@@ -8,7 +8,7 @@ import { loadPaths, createComunitaMesh } from './comunita.js';
 import { createJobsMesh, createFloraMesh } from './entita.js';
 
 const IDLE_RESET_MS = 3 * 60 * 1000; // dopo 3 minuti senza interazioni torna alla copertina
-const TICKS = SETTINGS.ticks;        // 3 → posizioni 0, 1, 2, 3
+const MAX_LEVEL = SETTINGS.maxLevel;        // estremi degli scenari: 0–3
 
 // ── Scala la tavola 1230×855 per riempire la finestra ──────────────────────────
 const stage = document.getElementById('stage');
@@ -20,11 +20,12 @@ window.addEventListener('resize', fit);
 fit();
 
 // ── Stato ─────────────────────────────────────────────────────────────────────
-const steps = Object.fromEntries(ORDER.map((k) => [k, 0])); // tacca scelta per ambito (0–3)
+const steps = Object.fromEntries(ORDER.map((k) => [k, 0])); // posizione continua per ambito (0–3)
 const touched = new Set();  // ambiti con cui si è interagito
 let active = null;          // ultimo ambito toccato (mostrato nella mini-mappa)
 let solo = null;            // ambito scelto col bottone "solo": sul modello si vede solo questo
 
+let stateFrame;
 const sync = createSync((msg) => {
   if (msg.type === 'hello') sendState(); // la visualizzazione è appena stata aperta
 });
@@ -35,6 +36,8 @@ function visibleCategories() {
   return show;
 }
 function sendState() {
+  cancelAnimationFrame(stateFrame);
+  stateFrame = undefined;
   sync.send({ type: 'state', steps: { ...steps }, show: visibleCategories(), active });
 }
 
@@ -79,9 +82,9 @@ function bumpIdle() {
 }
 ['pointerdown', 'pointermove'].forEach((ev) => window.addEventListener(ev, bumpIdle, { passive: true }));
 
-// ── Slider a scatti (4 posizioni) ─────────────────────────────────────────────
-const TRACK_X0 = 6;     // centro della maniglia alla tacca 0 (px dal bordo sinistro della barra)
-const TRACK_SPAN = 535; // distanza tra tacca 0 e tacca 3
+// ── Slider continui ─────────────────────────────────────────────
+const TRACK_X0 = 6;     // centro della maniglia al minimo (px dal bordo sinistro della barra)
+const TRACK_SPAN = 535; // corsa della maniglia
 const TOPS = [220, 377, 535, 688];
 const slidersEl = document.getElementById('sliders');
 const els = {};
@@ -90,13 +93,11 @@ ORDER.forEach((key, i) => {
   const cat = document.createElement('div');
   cat.className = 'cat';
   cat.style.top = TOPS[i] + 'px';
-  const ticks = Array.from({ length: TICKS }, (_, t) =>
-    `<span class="tick" style="left:${TRACK_X0 + TRACK_SPAN * (t + 1) / TICKS}px"></span>`).join('');
   cat.innerHTML = `
     <div class="label">${CATEGORIES[key].label}</div>
     <div class="question">${CATEGORIES[key].question}</div>
-    <div class="track">${ticks}</div>
-    <div class="hit" role="slider" aria-label="${CATEGORIES[key].label}" aria-valuemin="0" aria-valuemax="${TICKS}" tabindex="0"></div>
+    <div class="track"></div>
+    <div class="hit" role="slider" aria-label="${CATEGORIES[key].label}" aria-valuemin="0" aria-valuemax="${MAX_LEVEL}" tabindex="0"></div>
     <div class="handle"></div>
     <button class="solo" type="button" aria-label="Mostra solo ${CATEGORIES[key].label}">solo</button>`;
   slidersEl.appendChild(cat);
@@ -115,20 +116,20 @@ ORDER.forEach((key, i) => {
   });
 
   const hit = els[key].hit;
-  const stepAt = (clientX) => {
+  const levelAt = (clientX) => {
     const r = els[key].track.getBoundingClientRect();
     const x = (clientX - r.left) / (r.width / 541);
     const v = Math.max(0, Math.min(1, (x - TRACK_X0) / TRACK_SPAN));
-    return Math.round(v * TICKS);
+    return v * MAX_LEVEL;
   };
   hit.addEventListener('pointerdown', (e) => {
     hit.setPointerCapture(e.pointerId);
     cat.classList.add('dragging');
-    interact(key, stepAt(e.clientX));
+    interact(key, levelAt(e.clientX));
   });
   hit.addEventListener('pointermove', (e) => {
     if (!hit.hasPointerCapture(e.pointerId)) return;
-    interact(key, stepAt(e.clientX));
+    interact(key, levelAt(e.clientX));
   });
   const end = (e) => {
     if (!hit.hasPointerCapture(e.pointerId)) return;
@@ -138,16 +139,23 @@ ORDER.forEach((key, i) => {
   hit.addEventListener('pointerup', end);
   hit.addEventListener('pointercancel', end);
   hit.addEventListener('keydown', (e) => {
-    if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
-      interact(key, Math.max(0, Math.min(TICKS, steps[key] + (e.key === 'ArrowRight' ? 1 : -1))));
-      e.preventDefault();
-    }
+    const increment = MAX_LEVEL / 100;
+    const values = {
+      ArrowRight: steps[key] + increment, ArrowUp: steps[key] + increment,
+      ArrowLeft: steps[key] - increment, ArrowDown: steps[key] - increment,
+      Home: 0, End: MAX_LEVEL,
+    };
+    if (!Object.hasOwn(values, e.key)) return;
+    e.preventDefault();
+    bumpIdle();
+    interact(key, Math.max(0, Math.min(MAX_LEVEL, values[e.key])));
   });
 });
 
 function placeHandle(key) {
-  els[key].handle.style.left = (72 + TRACK_X0 + TRACK_SPAN * steps[key] / TICKS) + 'px';
+  els[key].handle.style.left = (72 + TRACK_X0 + TRACK_SPAN * steps[key] / MAX_LEVEL) + 'px';
   els[key].hit.setAttribute('aria-valuenow', steps[key]);
+  els[key].hit.setAttribute('aria-valuetext', CATEGORIES[key].scenarios[scenarioIndex(key)].title);
 }
 
 function interact(key, step) {
@@ -160,7 +168,7 @@ function interact(key, step) {
   updateConfirm();
   updateDetail();
   if (solo && solo !== key) setSolo(null); // si muove un altro ambito: si torna a vederli tutti
-  else if (changed) sendState();
+  else if (changed && stateFrame === undefined) stateFrame = requestAnimationFrame(sendState);
 }
 
 // ── Conferma ─────────────────────────────────────────────────────────────────
@@ -198,10 +206,13 @@ const detail = document.getElementById('detail');
 const dTitle = document.getElementById('detail-title');
 const dList = document.getElementById('detail-list');
 let lastText = '';
+function scenarioIndex(key) {
+  return Math.round(steps[key]);
+}
 function updateDetail() {
   if (!active) { detail.classList.add('hidden'); lastText = ''; return; }
   detail.classList.remove('hidden');
-  const idx = steps[active];
+  const idx = scenarioIndex(active);
   const key = active + ':' + idx;
   if (key === lastText) return;
   lastText = key;
@@ -302,7 +313,7 @@ function loop() {
     applyView();
   }
   lastActive = focus;
-  advance(u.uStep.value, goal, u.uShow.value, goalShow, dt, u.uSlow.value);
+  advance(u.uStep.value, goal, u.uShow.value, goalShow, dt);
   u.uTime.value = clock.elapsedTime;
   if (comunita) {
     comunita.userData.update(dt, u.uStep.value.y, u.uShow.value.y);
