@@ -78,6 +78,11 @@ export function createJobsMesh(data, opts = {}) {
 // data: { items: [{u, v, k, r, kd, rd, animal}], origin }
 export function createFloraMesh(data, opts = {}) {
   const C = ENTITA.flora;
+  const { townMask, townMaskSize } = data;
+  function inTown(x, y) {
+    if (!townMask || x < 0 || y < 0 || x >= 1 || y >= 1) return false;
+    return townMask[Math.floor(y * townMaskSize) * townMaskSize + Math.floor(x * townMaskSize)];
+  }
   const O = data.origin;
   const items = data.items.map((it) => ({
     ...it, x: it.u, y: it.v, alpha: 0, state: 'out', tx: it.u, ty: it.v, wait: rand(0, 3),
@@ -129,7 +134,7 @@ export function createFloraMesh(data, opts = {}) {
         a.alpha += (0 - a.alpha) * Math.min(1, dt * (a.state === 'dying' ? 1.2 : 3));
         if (a.alpha < 0.01) a.state = 'out';
       }
-      if (a.alpha < 0.01) continue;
+      if (a.alpha < 0.01 || inTown(a.x, a.y)) continue;
       mesh.userData.put(k++, a.x, a.y, 0, a.alpha);
     }
     mesh.userData.commit(k);

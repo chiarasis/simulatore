@@ -71,6 +71,7 @@ export function createDotMesh({ max, color, stroke = null, strokeWidth = 0.34, r
         float aa = fwidth(vRim);
         float ring = uStrokeW > 0.0 ? smoothstep(1.0 - uStrokeW - aa, 1.0 - uStrokeW + aa, vRim) : 1.0;
         gl_FragColor = vec4(mix(uFill, uStroke, ring), vAlpha);
+        #include <colorspace_fragment>
       }`,
   });
   const mesh = new THREE.InstancedMesh(g, mat, max);

@@ -21,6 +21,7 @@ fit();
 
 // ── Stato ─────────────────────────────────────────────────────────────────────
 const steps = Object.fromEntries(ORDER.map((k) => [k, 0])); // posizione continua per ambito (0–3)
+const glide = Object.fromEntries(ORDER.map((k) => [k, false]));
 const touched = new Set();  // ambiti con cui si è interagito
 let active = null;          // ultimo ambito toccato (mostrato nella mini-mappa)
 let solo = null;            // ambito scelto col bottone "solo": sul modello si vede solo questo
@@ -38,7 +39,7 @@ function visibleCategories() {
 function sendState() {
   cancelAnimationFrame(stateFrame);
   stateFrame = undefined;
-  sync.send({ type: 'state', steps: { ...steps }, show: visibleCategories(), active });
+  sync.send({ type: 'state', steps: { ...steps }, glide: { ...glide }, show: visibleCategories(), active });
 }
 
 // bottone "solo": mostra sul modello solo quell'ambito (di nuovo per tornare a tutti)
@@ -64,7 +65,7 @@ document.querySelectorAll('[data-next]').forEach((el) => {
 document.getElementById('restart').addEventListener('click', (e) => { e.stopPropagation(); reset(); });
 
 function reset() {
-  ORDER.forEach((k) => { steps[k] = 0; placeHandle(k); });
+  ORDER.forEach((k) => { steps[k] = 0; glide[k] = false; placeHandle(k); });
   touched.clear();
   document.querySelectorAll('.cat').forEach((c) => c.classList.remove('touched'));
   active = null; setSolo(null);
@@ -122,13 +123,17 @@ ORDER.forEach((key, i) => {
     const v = Math.max(0, Math.min(1, (x - TRACK_X0) / TRACK_SPAN));
     return v * MAX_LEVEL;
   };
+  let pressX;
   hit.addEventListener('pointerdown', (e) => {
     hit.setPointerCapture(e.pointerId);
     cat.classList.add('dragging');
-    interact(key, levelAt(e.clientX));
+    pressX = e.clientX;
+    interact(key, levelAt(e.clientX), true);
   });
   hit.addEventListener('pointermove', (e) => {
     if (!hit.hasPointerCapture(e.pointerId)) return;
+    if (pressX !== undefined && Math.abs(e.clientX - pressX) < 3) return;
+    pressX = undefined;
     interact(key, levelAt(e.clientX));
   });
   const end = (e) => {
@@ -158,12 +163,13 @@ function placeHandle(key) {
   els[key].hit.setAttribute('aria-valuetext', CATEGORIES[key].scenarios[scenarioIndex(key)].title);
 }
 
-function interact(key, step) {
-  const changed = steps[key] !== step || active !== key || !touched.has(key);
+function interact(key, step, animate = false) {
+  const changed = glide[key] !== animate || steps[key] !== step || active !== key || !touched.has(key);
   touched.add(key);
   els[key].cat.classList.add('touched');
   active = key;
   steps[key] = step;
+  glide[key] = animate;
   placeHandle(key);
   updateConfirm();
   updateDetail();
@@ -240,6 +246,7 @@ function applyView() {
   cam.updateProjectionMatrix();
 }
 
+const glideGoal = new THREE.Vector4();
 const goalShow = new THREE.Vector4();
 let comunita = null, lavoro = null, flora = null;
 
@@ -306,6 +313,7 @@ function loop() {
   const focus = solo || active;
   CAT_KEYS.forEach((key, i) => {
     goal.setComponent(i, steps[key]);
+    glideGoal.setComponent(i, glide[key] ? 1 : 0);
     goalShow.setComponent(i, key === focus ? 1 : 0);
   });
   if (focus && focus !== lastActive) {
@@ -313,7 +321,7 @@ function loop() {
     applyView();
   }
   lastActive = focus;
-  advance(u.uStep.value, goal, u.uShow.value, goalShow, dt);
+  advance(u.uStep.value, goal, u.uShow.value, goalShow, dt, glideGoal);
   u.uTime.value = clock.elapsedTime;
   if (comunita) {
     comunita.userData.update(dt, u.uStep.value.y, u.uShow.value.y);

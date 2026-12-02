@@ -60,6 +60,7 @@ resize();
 // steps: posizione continua 0–3 per ambito · show: ambiti da mostrare (solo quelli toccati;
 // mentre si muove uno slider, solo quell'ambito)
 const target = new THREE.Vector4(0, 0, 0, 0);
+const glide = new THREE.Vector4();
 let projection = projectionFromSearch(location.search);
 const show = new THREE.Vector4(0, 0, 0, 0); // ambiti da mostrare (0/1): la comparsa è animata
 let uniforms = null;
@@ -73,6 +74,7 @@ function applyState(msg) {
   }
   CAT_KEYS.forEach((k, i) => {
     target.setComponent(i, Math.max(0, Math.min(3, +(msg.steps && msg.steps[k]) || 0)));
+    glide.setComponent(i, msg.glide?.[k] ? 1 : 0);
     show.setComponent(i, (projection ? k === projection.category : msg.show?.[k]) ? 1 : 0);
   });
 }
@@ -188,7 +190,7 @@ const clock = new THREE.Clock();
 function frame() {
   const dt = Math.min(clock.getDelta(), 0.1);
   if (uniforms) {
-    advance(uniforms.uStep.value, target, uniforms.uShow.value, show, dt);
+    advance(uniforms.uStep.value, target, uniforms.uShow.value, show, dt, glide);
     uniforms.uTime.value = clock.elapsedTime;
     const step = uniforms.uStep.value, vis = uniforms.uShow.value;
     const only = (effect, v) => (!projection || projection.effect === effect ? v : 0);

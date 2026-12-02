@@ -415,7 +415,6 @@ export function buildEffects(m, N = 2048) {
     const { lab: tl, areas } = label(town, G);
     for (let i = 0; i < G * G; i++) if (town[i] && areas[tl[i]] < 0.004 * G * G) town[i] = 0;
   }
-  const inTown = sampler(town, G);
   let tx = 0, ty = 0, tn = 0;
   for (let i = 0; i < G * G; i++) if (town[i]) { tx += i % G; ty += (i / G) | 0; tn++; }
   const T = tn ? [(tx / tn + 0.5) / G, (ty / tn + 0.5) / G] : [0.62, 0.72];
@@ -561,7 +560,8 @@ export function buildEffects(m, N = 2048) {
 
     // Campi morbidi per lo shader (js/effects.js): da quale tacca si scalda / si sente il rumore, senza bordi netti
     const heatH = blur(Float32Array.from(calZ, (k) => (k < 0 ? 4.5 : k)), G, 0.022 * G);
-    const noiseH = blur(Float32Array.from(noiseZones, (k) => (k < 1 ? 4.5 : k)), G, 0.014 * G);
+    const noiseH = blur(Float32Array.from(noiseZones, (k, i) =>
+      dcD[i] < 0.058 * G ? 0 : (k < 1 ? 4.5 : k)), G, 0.014 * G);
     const toByte = (g) => g / 4.5 * 255;
     // i 5 edifici dentro la sagoma del data center (le parti di DATACENTER tranne la più grande, la sagoma)
     const dcParts = parts(m, 'DATACENTER', { withFaces: true });
@@ -612,14 +612,21 @@ export function buildEffects(m, N = 2048) {
     const Lbol = new Layer(N), Lcont = new Layer(N), Ltr = new Layer(N);
     // Un ordine casuale e stabile per ogni edificio.
     const billRandom = rng(9182);
-    for (const house of houseParts) {
+    const facilities = ['INDUSTRIE', 'CASCINE'].flatMap((name) =>
+      parts(m, name, { withFaces: true }).filter((part) => dcd(...part.c) < 0.13));
+    const facilitySet = new Set(facilities);
+    for (const building of [...houseParts, ...facilities]) {
       const rank = billRandom();
-      Lbol.draw((c) => tracePolys(c, house.faces, N), { fill: '#fff', stroke: '#fff', width: 2.1 * f, pad: 0 },
-        { a: enc(0, rank * 0.92), s: Math.round(rank * 255) });
+      Lbol.draw((c) => tracePolys(c, building.faces, N), { fill: '#fff', stroke: '#fff', width: 2.1 * f, pad: 0 },
+        { a: enc(0, rank * 0.92), s: Math.round(rank * 255), facility: facilitySet.has(building) ? 0 : 255 });
     }
 
     // Contorno continuo, spesso e spigoloso.
-    townLoops.forEach((loop) => {
+    const facilityDistance = distance(raster(facilities.map((part) => part.faces), G), G);
+    const facilityMask = Uint8Array.from(facilityDistance, (d) => Number(d < 0.005 * G));
+    const facilityLoops = contours(facilityMask, G).map((loop) => simplifyLoop(loop, 0.0025));
+    [...townLoops, ...facilityLoops].forEach((loop, index) => {
+      const facility = index >= townLoops.length ? 0 : 255;
       let best = 0, nearest = Infinity;
       loop.forEach(([u, v], i) => {
         const d = dcd(u, v);
@@ -642,7 +649,7 @@ export function buildEffects(m, N = 2048) {
           Lcont.draw((c) => {
             c.moveTo((a[0] + (b[0] - a[0]) * start) * N, (a[1] + (b[1] - a[1]) * start) * N);
             c.lineTo((a[0] + (b[0] - a[0]) * end) * N, (a[1] + (b[1] - a[1]) * end) * N);
-          }, { stroke: PALETTE.contorno, width: 12 * f }, { a: enc(0, 0.92 * distance / length), s: seed });
+          }, { stroke: PALETTE.contorno, width: 12 * f }, { a: enc(0, 0.92 * distance / length), s: seed, facility });
         }
         offset += edge.length;
       }
@@ -723,17 +730,16 @@ export function buildEffects(m, N = 2048) {
       }
     });
     out.energia = finish(N, [Lbol, Lcont, Ltr, null],
-      [[Lbol, 'a'], [Lcont, 'a'], [Ltr, 'a'], null],
-      [[Lbol, 's'], [Lcont, 's'], [Ltr, 'f'], null]);
+      [[Lbol, 'a'], [Lcont, 'a'], [Ltr, 'a'], [Lbol, 'facility']],
+      [[Lbol, 's'], [Lcont, 's'], [Ltr, 'f'], [Lcont, 'facility']]);
   }
 
   // ════ AMBIENTE: suolo · animali e piante · acqua sotto terra ════════════════
   {
     const Lfal = new Layer(N), Lsuo = new Layer(N), Lflo = new Layer(N);
     // Preferisci i corsi d'acqua dell'OBJ. In loro assenza usa i tracciati della reference.
-    const waterCode = { water: 0 };
     if (F.acqua.length) {
-      Lfal.draw((c) => tracePolys(c, F.acqua, N), { fill: '#fff', pad: 0 }, waterCode);
+      Lfal.draw((c) => tracePolys(c, F.acqua, N), { fill: '#fff', pad: 0 }, {});
     } else {
       for (const path of WATER_REFERENCE) {
         Lfal.draw((c) => {
@@ -743,28 +749,9 @@ export function buildEffects(m, N = 2048) {
             c.quadraticCurveTo(u * N, v * N, (u + nextU) * N / 2, (v + nextV) * N / 2);
           }
           c.lineTo(path.at(-1)[0] * N, path.at(-1)[1] * N);
-        }, { stroke: '#fff', width: N * 0.016 }, waterCode);
+        }, { stroke: '#fff', width: N * 0.016 }, {});
       }
     }
-    // pozzi (cascine)
-    // un pozzo per cascina: gli edifici vicini sono la stessa cascina
-    const farms = [];
-    parts(m, 'CASCINE').forEach((p) => {
-      const g = farms.find((q) => Math.hypot(q.c[0] / q.n - p.c[0], q.c[1] / q.n - p.c[1]) < 0.03);
-      if (g) { g.c[0] += p.c[0]; g.c[1] += p.c[1]; g.n++; } else farms.push({ c: [...p.c], n: 1 });
-    });
-    const wells = farms.map((q) => ({ c: [q.c[0] / q.n, q.c[1] / q.n] })).map((p) => {
-      const d = dcd(p.c[0], p.c[1]);
-      return { u: p.c[0], v: p.c[1], k: 0, d, kb: d < 0.12 ? 1 : d < 0.35 ? 2 : 3 };
-    });
-    order(wells); order(wells, 'kb', 'd', 'rb');
-    wells.forEach((w) => {
-      const x = w.u * N, y = w.v * N, r = 11 * f;
-      const code = { a: enc(0, w.r), b: enc(w.kb, w.rb) };
-      Lfal.draw((c) => { c.moveTo(x + r, y); c.arc(x, y, r, 0, TAU); }, { stroke: '#ffffff', width: 3.2 * f }, code);
-      Lfal.draw((c) => { c.moveTo(x + 3.5 * f, y); c.arc(x, y, 3.5 * f, 0, TAU); }, { fill: '#ffffff' }, code);
-    });
-
     // Rete continua ritagliata sulle singole parcelle dell'OBJ.
     const tile = makeCanvas(Math.round(13 * f));
     const grid = tile.getContext('2d');
@@ -790,7 +777,10 @@ export function buildEffects(m, N = 2048) {
     });
 
     // animali e piante: cerchi verdi che si allontanano e spariscono
-    const wild = (u, v) => (campi(u, v) || parchi(u, v)) && builtNear(u, v) > 0.006;
+    // Lascia un margine pari al raggio del pallino intorno al centro abitato.
+    const townMask = Uint8Array.from(distance(town, G), (d) => Number(d < 0.005 * G));
+    const nearTown = sampler(townMask, G);
+    const wild = (u, v) => !nearTown(u, v) && (campi(u, v) || parchi(u, v)) && builtNear(u, v) > 0.006;
     const fl = scatter(R, 0.05, wild).map(([u, v]) => {
       const d = dcd(u, v), q = R();
       const kd = d < 0.13 ? 1 : d < 0.35 ? (q < 0.6 ? 2 : 3) : (q < 0.25 ? 2 : q < 0.93 ? 3 : null);
@@ -800,10 +790,10 @@ export function buildEffects(m, N = 2048) {
     scatter(R, 0.06, (u, v) => wild(u, v) && dcd(u, v) > 0.14 && dcd(u, v) < 0.24, 1500)
       .forEach(([u, v]) => fl.push({ u, v, k: 1, d: dcd(u, v), kd: R() < 0.5 ? 2 : 3, rnd: R() }));
     // nuovi spazi verdi vicino al sito (solo tacca 0)
-    scatter(R, 0.04, (u, v) => builtNear(u, v) > 0.008 && !campi(u, v) && dcd(u, v) > 0.01 && dcd(u, v) < 0.07 && !inTown(u, v), 1500)
+    scatter(R, 0.04, (u, v) => builtNear(u, v) > 0.008 && !campi(u, v) && dcd(u, v) > 0.01 && dcd(u, v) < 0.07 && !nearTown(u, v), 1500)
       .forEach(([u, v]) => fl.push({ u, v, k: 0, d: dcd(u, v), kd: 1, rnd: R() }));
     order(fl); order(fl, 'kd', 'd', 'rd');
-    out.flora = { origin: O, items: fl.map((p) => ({ u: p.u, v: p.v, k: p.k, r: p.r, kd: p.kd, rd: p.rd ?? 0, animal: p.rnd < 0.5 })) };
+    out.flora = { origin: O, townMask, townMaskSize: G, items: fl.map((p) => ({ u: p.u, v: p.v, k: p.k, r: p.r, kd: p.kd, rd: p.rd ?? 0, animal: p.rnd < 0.5 })) };
     fl.forEach((p) => {
       const x = p.u * N, y = p.v * N, r = 13 * f;
       Lflo.draw((c) => { c.moveTo(x + r, y); c.arc(x, y, r, 0, TAU); }, { fill: '#fff', stroke: PALETTE.flora, width: 6 * f },
@@ -811,8 +801,8 @@ export function buildEffects(m, N = 2048) {
     });
 
     out.ambiente = finish(N, [Lfal, Lsuo, Lflo, null],
-      [[Lfal, 'a'], null, [Lflo, 'a'], [Lfal, 'water']],
-      [[Lfal, 'b'], [Lsuo, 'b'], [Lflo, 'd'], null]);
+      [null, null, [Lflo, 'a'], null],
+      [null, [Lsuo, 'b'], [Lflo, 'd'], null]);
   }
 
   out.basemap = pixels(drawBasemap(F, N));

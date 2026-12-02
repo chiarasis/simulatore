@@ -9,7 +9,7 @@ import { createDotMesh } from './puntini.js';
 
 // ── Parametri (indice = tacca 0, 1, 2, 3 = scenari 1–4) ───────────────────────
 export const COMUNITA = {
-  color: '#00a6ff',            // azzurro elettrico
+  color: '#006ca6',
   radius: 0.0046,              // raggio del pallino (lati della tavola)
   count: [140, 170, 230, 320], // pallini per scenario
   // quota di pallini per ruolo, per scenario

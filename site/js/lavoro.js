@@ -34,7 +34,7 @@ export function transferList(res) {
     const c = res.fx[k];
     list.push(c.atlas.buffer, c.aux1.buffer, c.aux2.buffer);
   });
-  list.push(res.fx.basemap.buffer);
+  list.push(res.fx.basemap.buffer, res.fx.flora.townMask.buffer);
   if (res.meshes) res.meshes.forEach((m) => list.push(m.pos.buffer, m.nor.buffer));
   if (res.backgrounds) Object.values(res.backgrounds).forEach((b) => list.push(b.buffer));
   return list;
