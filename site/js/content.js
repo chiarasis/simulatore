@@ -3,7 +3,7 @@
 //  question: compare sotto il nome dell'ambito, sopra lo slider.
 //  effects: ordine degli effetti (= ordine dei punti di ogni scenario).
 
-export const ORDER = ['salute', 'ambiente', 'economia', 'energia']; // ordine degli slider nel pannello
+export const ORDER = ['salute', 'economia', 'energia', 'ambiente']; // ordine degli slider nel pannello
 
 export const CATEGORIES = {
   salute: {
@@ -23,7 +23,7 @@ export const CATEGORIES = {
   },
   ambiente: {
     label: 'Ambiente',
-    question: 'Come impatterà l’ecosistema nei terreni intorno?',
+    question: 'Come impatterà l’ecosistema dei terreni intorno?',
     effects: ['Suolo', 'Animali e piante', 'Acqua sotto terra'],
     scenarios: [
       { title: 'Aumenteranno le aree verdi per compensazione',

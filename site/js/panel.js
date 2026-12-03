@@ -84,8 +84,10 @@ function bumpIdle() {
 ['pointerdown', 'pointermove'].forEach((ev) => window.addEventListener(ev, bumpIdle, { passive: true }));
 
 // ── Slider continui ─────────────────────────────────────────────
+const TRACK_LEFT = 68;
+const TRACK_WIDTH = 551;
 const TRACK_X0 = 6;     // centro della maniglia al minimo (px dal bordo sinistro della barra)
-const TRACK_SPAN = 535; // corsa della maniglia
+const TRACK_SPAN = TRACK_WIDTH - 2 * TRACK_X0; // corsa della maniglia
 const TOPS = [220, 377, 535, 688];
 const slidersEl = document.getElementById('sliders');
 const els = {};
@@ -96,9 +98,9 @@ ORDER.forEach((key, i) => {
   cat.style.top = TOPS[i] + 'px';
   cat.innerHTML = `
     <div class="label">${CATEGORIES[key].label}</div>
-    <div class="question">${CATEGORIES[key].question}</div>
+    <div class="question" id="question-${key}">${CATEGORIES[key].question}</div>
     <div class="track"></div>
-    <div class="hit" role="slider" aria-label="${CATEGORIES[key].label}" aria-valuemin="0" aria-valuemax="${MAX_LEVEL}" tabindex="0"></div>
+    <div class="hit" role="slider" aria-label="${CATEGORIES[key].label}" aria-describedby="question-${key}" aria-valuemin="0" aria-valuemax="${MAX_LEVEL}" tabindex="0"></div>
     <div class="handle"></div>
     <button class="solo" type="button" aria-label="Mostra solo ${CATEGORIES[key].label}">solo</button>`;
   slidersEl.appendChild(cat);
@@ -119,7 +121,7 @@ ORDER.forEach((key, i) => {
   const hit = els[key].hit;
   const levelAt = (clientX) => {
     const r = els[key].track.getBoundingClientRect();
-    const x = (clientX - r.left) / (r.width / 541);
+    const x = (clientX - r.left) / (r.width / TRACK_WIDTH);
     const v = Math.max(0, Math.min(1, (x - TRACK_X0) / TRACK_SPAN));
     return v * MAX_LEVEL;
   };
@@ -158,7 +160,7 @@ ORDER.forEach((key, i) => {
 });
 
 function placeHandle(key) {
-  els[key].handle.style.left = (72 + TRACK_X0 + TRACK_SPAN * steps[key] / MAX_LEVEL) + 'px';
+  els[key].handle.style.left = (TRACK_LEFT + TRACK_X0 + TRACK_SPAN * steps[key] / MAX_LEVEL) + 'px';
   els[key].hit.setAttribute('aria-valuenow', steps[key]);
   els[key].hit.setAttribute('aria-valuetext', CATEGORIES[key].scenarios[scenarioIndex(key)].title);
 }
