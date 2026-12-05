@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { CATEGORIES, ORDER, MINIMAP_VIEW, SETTINGS } from './content.js';
-import { makeEffectTextures, effectUniforms, createEmissionsLayer, FX_GLSL, advance, CAT_KEYS } from './effects.js';
+import { makeEffectTextures, effectUniforms, createMapLayer, createEmissionsLayer, advance, CAT_KEYS } from './effects.js';
 import { preparaEffetti } from './prepara.js';
 import { createSync } from './sync.js';
 import { projectionWindows } from './proiezioni.js';
@@ -257,26 +257,8 @@ loadPaths().then(async (tdata) => {
   const { fx, backgrounds } = await preparaEffetti({ N: 1024, backgrounds: BACKGROUNDS });
   paintBackgrounds(fx.N, backgrounds);
   const tex = makeEffectTextures(fx, renderer);
-  uniforms = { ...effectUniforms(tex, fx.origin, -1, fx.town), uBase: { value: tex.basemap } };
-  const geo = new THREE.PlaneGeometry(1, 1);
-  geo.translate(0.5, 0.5, 0);
-  const mat = new THREE.ShaderMaterial({
-    uniforms,
-    side: THREE.DoubleSide,
-    vertexShader: /* glsl */`
-      varying vec2 vUv;
-      void main() { vUv = position.xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
-    fragmentShader: /* glsl */`
-      uniform sampler2D uBase;
-      varying vec2 vUv;
-      ${FX_GLSL}
-      void main() {
-        vec3 col = texture(uBase, vUv).rgb;
-        col = applyEffects(col, vUv);
-        gl_FragColor = vec4(col, 1.0);
-      }`,
-  });
-  scene.add(new THREE.Mesh(geo, mat));
+  uniforms = effectUniforms(tex, fx.origin, -1, fx.town);
+  scene.add(createMapLayer(uniforms, tex.basemap));
   const dots = { plane: 'xy', scale: 1, lift: 0.01 };
   comunita = createComunitaMesh(tdata.paths, fx.comunita, dots);
   lavoro = createJobsMesh(fx.lavoro, dots);

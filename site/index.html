@@ -5,14 +5,24 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>The Clouded Issue — Lacchiarella</title>
 <link rel="stylesheet" href="css/fonts.css">
+<script>
+  if (new URLSearchParams(location.search).get('schermo') === 'proiettore') {
+    document.documentElement.classList.add('projector');
+  }
+</script>
 <style>
   html, body { margin: 0; height: 100%; background: var(--paper); color: var(--ink); font-family: 'Eiffel', sans-serif; overflow: hidden; }
   #scene { position: fixed; inset: 0; display: block; width: 100%; height: 100%; touch-action: none; }
 
-  #open { position: fixed; right: 24px; bottom: 22px; background: var(--red); color: #fff; border: 0; font: 400 15px 'Eiffel', sans-serif;
+  .actions { position: fixed; right: 24px; bottom: 22px; display: flex; gap: 8px; }
+  .actions button { background: var(--red); color: #fff; border: 0; font: 400 15px 'Eiffel', sans-serif;
           padding: 8px 16px; cursor: pointer; letter-spacing: .02em; }
-  #open:hover { filter: brightness(1.05); }
-  #open:active { transform: translateY(1px); }
+  .actions button:hover { filter: brightness(1.05); }
+  .actions button:active { transform: translateY(1px); }
+
+  html.projector, .projector body { background: #000; cursor: none; }
+  .projector #scene { inset: 50% auto auto 50%; width: 100vmin; height: 100vmin; transform: translate(-50%, -50%); }
+  .projector :is(.hint, .actions, #loader) { display: none; }
 
   #loader { position: fixed; inset: 0; display: grid; place-items: center; background: var(--paper); z-index: 5; transition: opacity .6s; }
   #loader.done { opacity: 0; pointer-events: none; }
@@ -31,7 +41,10 @@
 
 <div class="hint" id="view-label">Trascina per ruotare · rotella per zoom</div>
 
-<button id="open" type="button">Parametri</button>
+<div class="actions">
+  <button id="open-projector" type="button" title="Apri la mappa in una finestra separata" hidden>Proietta mappa</button>
+  <button id="open" type="button">Parametri</button>
+</div>
 
 <div id="loader"><div><div class="t">Caricamento del modello di Lacchiarella… <span id="pct">0%</span></div><div class="bar"><i id="pbar"></i></div></div></div>
 

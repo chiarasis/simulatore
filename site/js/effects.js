@@ -337,6 +337,27 @@ vec4 emissions(vec2 uv) {
 }
 `;
 
+export function createMapLayer(uniforms, basemap) {
+  const geometry = new THREE.PlaneGeometry(1, 1);
+  geometry.translate(0.5, 0.5, 0);
+  const material = new THREE.ShaderMaterial({
+    uniforms: { ...uniforms, uBase: { value: basemap } },
+    side: THREE.DoubleSide,
+    vertexShader: /* glsl */`
+      varying vec2 vUv;
+      void main() { vUv = position.xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+    fragmentShader: /* glsl */`
+      uniform sampler2D uBase;
+      varying vec2 vUv;
+      ${FX_GLSL}
+      void main() {
+        vec3 col = texture(uBase, vUv).rgb;
+        gl_FragColor = vec4(applyEffects(col, vUv), 1.0);
+      }`,
+  });
+  return new THREE.Mesh(geometry, material);
+}
+
 // Le emissioni sono una passata trasparente sopra i pallini (comunità, lavoro, flora e fauna).
 export function createEmissionsLayer(uniforms, { ground = false, lift = 0.01 } = {}) {
   const size = ground ? 0.5 : 1;
