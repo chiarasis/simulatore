@@ -139,6 +139,14 @@ float diamondPattern(vec2 grid, vec2 shift, float width) {
   return clamp((width - outline) / edge + 0.5, 0.0, 1.0) * smoothstep(0.0, edge, width);
 }
 
+float heatDot(vec2 offset, float radius, float pitch, float soft) {
+  float visible = smoothstep(0.0, pitch * 0.09, radius);
+  float disc = 1.0 - smoothstep(radius - soft, radius + soft, length(offset));
+  // Quando il retino è troppo fine per il pixel, usa una copertura media stabile.
+  float average = min(1.0, 3.14159 * pow(radius / pitch, 2.0));
+  return visible * mix(disc, average, smoothstep(0.23, 0.48, soft / pitch));
+}
+
 vec3 applyEffects(vec3 col, vec2 uv) {
   if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) return col;
   uv = clamp(uv, vec2(0.0006), vec2(0.9994));
@@ -172,19 +180,17 @@ vec3 applyEffects(vec3 col, vec2 uv) {
       k *= 1.0 - far * max(odd.x, odd.y);
       float rad = pitch * mix(0.50, 0.66, close) * clamp(k, 0.0, 1.02);
       float soft = max(fwidth(uv.x), fwidth(uv.y)) * 0.7;
-      float dotA = 1.0 - smoothstep(rad - soft, rad + soft, length(uv - cc));
-      if (rad > pitch * 0.05) col = over(col, vec4(1.0, 0.353, 0.212, 1.0), dotA * 0.95);
+      float dotA = heatDot(uv - cc, rad, pitch, soft);
       // vicino al data center il retino si infittisce: pallini anche negli spazi tra quelli della griglia
       if (close > 0.01) {
-        vec2 c2 = floor(uv / pitch) * pitch;                 // centri sfalsati di mezzo passo
+        vec2 c2 = floor(uv / pitch + 0.5) * pitch; // centro sfalsato più vicino
         float h2 = texture(uSB, c2).r * 4.5;
         float b2 = fbm(c2 * 9.0 + vec2(uTime * 0.012, -uTime * 0.009));
         float heat2 = smoothstep(h2 + 0.03, h2 + 0.68, p.x - 0.30 * b2);
         float rad2 = pitch * 0.52 * clamp(heat2 * close * (0.7 + 0.4 * b2), 0.0, 1.0);
-        float dot2 = 1.0 - smoothstep(rad2 - soft, rad2 + soft, length(uv - c2));
-        if (rad2 > pitch * 0.05) col = over(col, vec4(1.0, 0.353, 0.212, 1.0), dot2 * 0.95);
+        dotA = max(dotA, heatDot(uv - c2, rad2, pitch, soft));
       }
-
+      col = over(col, vec4(1.0, 0.353, 0.212, 1.0), dotA * 0.95);
     }
     // Rumore: tratteggio di linee dritte inclinate, intere e ferme; la traccia è più spessa vicino al
     // data center e si assottiglia allontanandosi. Bordi della zona sfumati.

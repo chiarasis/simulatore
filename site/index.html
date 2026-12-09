@@ -6,9 +6,8 @@
 <title>The Clouded Issue — Lacchiarella</title>
 <link rel="stylesheet" href="css/fonts.css">
 <script>
-  if (new URLSearchParams(location.search).get('schermo') === 'proiettore') {
-    document.documentElement.classList.add('projector');
-  }
+  const screenMode = new URLSearchParams(location.search).get('schermo');
+  if (screenMode === 'proiettore') document.documentElement.classList.add('projector');
 </script>
 <style>
   html, body { margin: 0; height: 100%; background: var(--paper); color: var(--ink); font-family: 'Eiffel', sans-serif; overflow: hidden; }
@@ -23,6 +22,14 @@
   html.projector, .projector body { background: #000; cursor: none; }
   .projector #scene { inset: 50% auto auto 50%; width: 100vmin; height: 100vmin; transform: translate(-50%, -50%); }
   .projector :is(.hint, .actions, #loader) { display: none; }
+
+  #map-service { position: fixed; left: 24px; bottom: 22px; max-width: calc(100vw - 48px); color: var(--ink); }
+  #map-service summary { cursor: pointer; font-size: 13px; }
+  .map-filters { display: flex; flex-wrap: wrap; gap: 5px; margin: 8px 0; }
+  #map-service button { font: inherit; font-size: 13px; padding: 4px 8px; cursor: pointer; }
+  #map-service button[aria-pressed="true"] { background: var(--red); color: white; }
+  #projection-links { font: inherit; color: var(--ink); background: var(--paper); }
+  #projection-links li { margin-block: 8px; }
 
   #loader { position: fixed; inset: 0; display: grid; place-items: center; background: var(--paper); z-index: 5; transition: opacity .6s; }
   #loader.done { opacity: 0; pointer-events: none; }
@@ -45,6 +52,17 @@
   <button id="open-projector" type="button" title="Apri la mappa in una finestra separata" hidden>Proietta mappa</button>
   <button id="open" type="button">Parametri</button>
 </div>
+
+<details id="map-service" hidden>
+  <summary>Strumenti di servizio</summary>
+  <div class="map-filters" role="group" aria-label="Isola un ambito"></div>
+  <button id="split-effects" type="button">Apri 3 proiezioni</button>
+</details>
+<dialog id="projection-links" aria-label="Proiezioni bloccate">
+  <p>Consenti le finestre popup per aprire tutte e tre le proiezioni insieme.</p>
+  <ul></ul>
+  <form method="dialog"><button type="submit">Chiudi</button></form>
+</dialog>
 
 <div id="loader"><div><div class="t">Caricamento del modello di Lacchiarella… <span id="pct">0%</span></div><div class="bar"><i id="pbar"></i></div></div></div>
 

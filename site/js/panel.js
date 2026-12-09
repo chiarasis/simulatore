@@ -1,9 +1,10 @@
+import { showResult } from './risultato.js';
 import * as THREE from 'three';
 import { CATEGORIES, ORDER, MINIMAP_VIEW, SETTINGS } from './content.js';
 import { makeEffectTextures, effectUniforms, createMapLayer, createEmissionsLayer, advance, CAT_KEYS } from './effects.js';
 import { preparaEffetti } from './prepara.js';
 import { createSync } from './sync.js';
-import { projectionWindows } from './proiezioni.js';
+import { createResultMap } from './mappa-risultato.js';
 import { loadPaths, createComunitaMesh } from './comunita.js';
 import { createJobsMesh, createFloraMesh } from './entita.js';
 
@@ -24,7 +25,6 @@ const steps = Object.fromEntries(ORDER.map((k) => [k, 0])); // posizione continu
 const glide = Object.fromEntries(ORDER.map((k) => [k, false]));
 const touched = new Set();  // ambiti con cui si è interagito
 let active = null;          // ultimo ambito toccato (mostrato nella mini-mappa)
-let solo = null;            // ambito scelto col bottone "solo": sul modello si vede solo questo
 
 let stateFrame;
 const sync = createSync((msg) => {
@@ -33,7 +33,7 @@ const sync = createSync((msg) => {
 
 function visibleCategories() {
   const show = {};
-  ORDER.forEach((k) => { show[k] = solo ? k === solo : touched.has(k); });
+  ORDER.forEach((k) => { show[k] = touched.has(k); });
   return show;
 }
 function sendState() {
@@ -42,33 +42,37 @@ function sendState() {
   sync.send({ type: 'state', steps: { ...steps }, glide: { ...glide }, show: visibleCategories(), active });
 }
 
-// bottone "solo": mostra sul modello solo quell'ambito (di nuovo per tornare a tutti)
-function setSolo(key) {
-  solo = key;
-  ORDER.forEach((k) => els[k].cat.classList.toggle('solo-on', k === solo));
-  sendState();
-}
-
 // ── Navigazione tra le schermate ──────────────────────────────────────────────
 const screens = [...document.querySelectorAll('.screen')];
 let current = 1;
+const titleVideo = document.getElementById('title-video');
 function show(n) {
   current = n;
+  if (n !== 2) instructionsVideo.pause();
+  if (n === 1) titleVideo.play().catch(() => {});
+  else titleVideo.pause();
   screens.forEach((s) => s.classList.toggle('active', +s.dataset.screen === n));
 }
-document.querySelectorAll('[data-next]').forEach((el) => {
-  el.addEventListener('click', (e) => {
-    e.stopPropagation();
-    if (current < 5) show(current + 1);
-  });
+const instructionsVideo = document.getElementById('instructions-video');
+function openControls() {
+  if (current !== 2) return;
+  show(5);
+  bumpIdle();
+}
+document.getElementById('start').addEventListener('click', () => {
+  show(2);
+  instructionsVideo.currentTime = 0;
+  instructionsVideo.play().catch(openControls);
 });
+instructionsVideo.addEventListener('ended', openControls);
+instructionsVideo.addEventListener('error', openControls);
 document.getElementById('restart').addEventListener('click', (e) => { e.stopPropagation(); reset(); });
 
 function reset() {
   ORDER.forEach((k) => { steps[k] = 0; glide[k] = false; placeHandle(k); });
   touched.clear();
   document.querySelectorAll('.cat').forEach((c) => c.classList.remove('touched'));
-  active = null; setSolo(null);
+  active = null;
   updateDetail();
   updateConfirm();
   sync.send({ type: 'reset' });
@@ -79,7 +83,7 @@ function reset() {
 let idle;
 function bumpIdle() {
   clearTimeout(idle);
-  idle = setTimeout(() => { if (current !== 1) reset(); }, IDLE_RESET_MS);
+  idle = setTimeout(() => { if (current !== 1 && current !== 2) reset(); }, IDLE_RESET_MS);
 }
 ['pointerdown', 'pointermove'].forEach((ev) => window.addEventListener(ev, bumpIdle, { passive: true }));
 
@@ -101,22 +105,10 @@ ORDER.forEach((key, i) => {
     <div class="question" id="question-${key}">${CATEGORIES[key].question}</div>
     <div class="track"></div>
     <div class="hit" role="slider" aria-label="${CATEGORIES[key].label}" aria-describedby="question-${key}" aria-valuemin="0" aria-valuemax="${MAX_LEVEL}" tabindex="0"></div>
-    <div class="handle"></div>
-    <button class="solo" type="button" aria-label="Mostra solo ${CATEGORIES[key].label}">solo</button>`;
+    <div class="handle"></div>`;
   slidersEl.appendChild(cat);
   els[key] = { cat, track: cat.querySelector('.track'), handle: cat.querySelector('.handle'), hit: cat.querySelector('.hit') };
   placeHandle(key);
-
-  cat.querySelector('.solo').addEventListener('click', (e) => {
-    e.stopPropagation();
-    if (solo === key) { setSolo(null); return; }
-    touched.add(key);
-    cat.classList.add('touched');
-    active = key;
-    updateConfirm();
-    updateDetail();
-    setSolo(key);
-  });
 
   const hit = els[key].hit;
   const levelAt = (clientX) => {
@@ -175,37 +167,19 @@ function interact(key, step, animate = false) {
   placeHandle(key);
   updateConfirm();
   updateDetail();
-  if (solo && solo !== key) setSolo(null); // si muove un altro ambito: si torna a vederli tutti
-  else if (changed && stateFrame === undefined) stateFrame = requestAnimationFrame(sendState);
+  if (changed && stateFrame === undefined) stateFrame = requestAnimationFrame(sendState);
 }
 
 // ── Conferma ─────────────────────────────────────────────────────────────────
 const confirmBtn = document.getElementById('confirm');
-const splitBtn = document.getElementById('split-effects');
-const projectionDialog = document.getElementById('projection-links');
-splitBtn.addEventListener('click', () => {
-  if (!active) return;
-  const list = projectionDialog.querySelector('ul');
-  list.replaceChildren();
-  projectionWindows(active, steps[active]).forEach(({ label, href, target }, i) => {
-    const features = `popup,width=920,height=720,left=${60 + i * 40},top=${60 + i * 40}`;
-    if (window.open(href, target, features)) return;
-    const item = document.createElement('li');
-    const link = document.createElement('a');
-    Object.assign(link, { href, target, textContent: label });
-    item.appendChild(link);
-    list.appendChild(item);
-  });
-  if (list.children.length) projectionDialog.showModal();
-});
 function updateConfirm() {
   confirmBtn.disabled = touched.size < ORDER.length;
-  splitBtn.disabled = !active;
 }
 confirmBtn.addEventListener('click', () => {
   if (confirmBtn.disabled) return;
-  setSolo(null);
+  sendState();
   sync.send({ type: 'confirm', steps: { ...steps } });
+  showResult(steps);
   show(8);
 });
 
@@ -251,11 +225,12 @@ function applyView() {
 const glideGoal = new THREE.Vector4();
 const goalShow = new THREE.Vector4();
 let comunita = null, lavoro = null, flora = null;
+let renderResult;
+const resultLoading = document.getElementById('result-loading');
 
 // modello ed effetti vengono preparati in parallelo (js/lavoro.js): i bottoni rispondono subito
 loadPaths().then(async (tdata) => {
-  const { fx, backgrounds } = await preparaEffetti({ N: 1024, backgrounds: BACKGROUNDS });
-  paintBackgrounds(fx.N, backgrounds);
+  const { fx, meshes } = await preparaEffetti({ N: 1024, meshes: true });
   const tex = makeEffectTextures(fx, renderer);
   uniforms = effectUniforms(tex, fx.origin, -1, fx.town);
   scene.add(createMapLayer(uniforms, tex.basemap));
@@ -266,35 +241,33 @@ loadPaths().then(async (tdata) => {
   scene.add(comunita, lavoro, flora, createEmissionsLayer(uniforms));
   cam.position.z = 0.5;
   applyView();
+  try {
+    renderResult = createResultMap(document.getElementById('result-model'), tex, fx, meshes, tdata.paths);
+    renderResult(0, steps); // prepara geometrie, texture e shader mentre il pannello è aperto
+    resultLoading.hidden = true;
+  } catch (error) {
+    console.error(error);
+    renderResult = undefined;
+    resultLoading.textContent = 'Modello 3D non disponibile.';
+  }
   loop();
-}).catch((err) => console.error(err));
-
-// Sfondi delle schermate iniziali: livelli degli effetti, disegnati dal modello
-const BACKGROUNDS = {
-  1: [['ambiente', 2], ['energia', 1], ['economia', 2], ['energia', 2]],
-  2: [['ambiente', 2], ['energia', 2], ['salute', 2]],
-  3: [['salute', 1], ['economia', 2], ['energia', 1]],
-  4: [['energia', 2], ['salute', 2], ['ambiente', 2], ['salute', 0]],
-};
-function paintBackgrounds(N, backgrounds) {
-  document.querySelectorAll('.mapbg').forEach((el) => {
-    const px = backgrounds[el.dataset.bg];
-    if (!px) return;
-    const c = document.createElement('canvas');
-    c.width = c.height = N;
-    c.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(px.buffer), N, N), 0, 0);
-    el.appendChild(c);
-    requestAnimationFrame(() => el.classList.add('ready'));
-  });
-}
+}).catch((err) => {
+  console.error(err);
+  resultLoading.textContent = 'Modello 3D non disponibile.';
+});
 
 const clock = new THREE.Clock();
 let lastActive = null;
 function loop() {
   const dt = Math.min(clock.getDelta(), 0.1);
+  if (current === 8) {
+    renderResult?.(dt, steps);
+    requestAnimationFrame(loop);
+    return;
+  }
   const u = uniforms;
   // la mini-mappa mostra solo l'ambito con cui si sta interagendo (il modello 3D mostra tutti quelli toccati)
-  const focus = solo || active;
+  const focus = active;
   CAT_KEYS.forEach((key, i) => {
     goal.setComponent(i, steps[key]);
     glideGoal.setComponent(i, glide[key] ? 1 : 0);

@@ -6,43 +6,15 @@ html, body { margin: 0; height: 100%; background: var(--paper); overflow: hidden
 
 .screen { position: absolute; inset: 0; opacity: 0; visibility: hidden; transition: opacity .5s ease, visibility 0s linear .5s; }
 .screen.active { opacity: 1; visibility: visible; transition: opacity .5s ease; }
-.screen[data-next] { cursor: pointer; }
-
-/* ── Schermate introduttive ─────────────────────────────────────────── */
-.mapbg { position: absolute; inset: -60px; background-repeat: no-repeat; animation: drift 40s ease-in-out infinite alternate; }
-@keyframes drift { from { transform: translate(-20px, -10px); } to { transform: translate(20px, 12px); } }
-
-/* gli sfondi sono disegnati dal modello (js/panel.js → paintBackgrounds) */
-.mapbg canvas { position: absolute; opacity: 0; transition: opacity 1.2s ease; }
-.mapbg.ready canvas { opacity: 1; }
-.mapbg[data-bg="1"] canvas { width: 1360px; height: 1360px; left: -10px; top: -30px; }
-.mapbg[data-bg="2"] canvas { width: 1700px; height: 1700px; left: -380px; top: -60px; }
-.mapbg[data-bg="3"] canvas { width: 1800px; height: 1800px; left: -560px; top: -260px; }
-.mapbg[data-bg="4"] canvas { width: 1700px; height: 1700px; left: -420px; top: -330px; }
-
-.cover { position: absolute; left: 0; right: 0; top: 232px; margin: 0; font-weight: 400; color: var(--red); line-height: .78; text-align: center; }
-.cover span { display: block; position: relative; }
-.cover .the { font-weight: 400; font-size: 168px; left: -70px; }
-.cover .clouded { font-family: 'Eiffel Level', sans-serif; font-size: 196px; left: -22px; }
-.cover .issue { font-weight: 400; font-size: 168px; left: 136px; }
-
-.statement { position: absolute; left: 0; right: 0; top: 50%; transform: translateY(-50%); margin: 0; text-align: center;
-  color: var(--red); font-weight: 500; font-size: 46px; line-height: 1.3; letter-spacing: -.005em; }
-.screen[data-screen="2"] .statement { font-size: 54px; line-height: 1.12; }
-
-.tap { position: absolute; bottom: 36px; left: 0; right: 0; text-align: center; font-size: 15px; letter-spacing: .08em; text-transform: uppercase;
-  color: var(--ink); opacity: .35; animation: pulse 2.4s ease-in-out infinite; }
-@keyframes pulse { 50% { opacity: .12; } }
-
 /* ── Bottoni ─────────────────────────────────────────────────────── */
 .btn { border: 0; font-family: 'Eiffel', sans-serif; font-weight: 300; cursor: pointer; color: #fff; }
 .btn.red { background: var(--red); }
 .btn.grey { background: var(--grey-btn); color: #efefef; }
+.btn.start, .btn.confirm { clip-path: polygon(13px 0, calc(100% - 13px) 0, 100% 13px, 100% calc(100% - 13px),
+  calc(100% - 13px) 100%, 13px 100%, 0 calc(100% - 13px), 0 13px); }
 .btn.start { position: absolute; left: 524px; top: 693px; width: 181px; height: 71px; font-size: 27px; }
 .btn.confirm { position: absolute; left: 964px; top: 693px; width: 194px; height: 71px;
-  background: #ff988c; color: #121212; font-size: 29px; transition: background .3s;
-  clip-path: polygon(13px 0, calc(100% - 13px) 0, 100% 13px, 100% calc(100% - 13px),
-    calc(100% - 13px) 100%, 13px 100%, 0 calc(100% - 13px), 0 13px); }
+  background: #c7c7c7; color: #fff; font-size: 29px; transition: background .3s; }
 .btn.confirm:not(:disabled) { background: var(--red); }
 .btn:disabled { cursor: default; }
 .btn:not(:disabled):active { transform: translateY(1px); }
@@ -77,14 +49,24 @@ html, body { margin: 0; height: 100%; background: var(--paper); overflow: hidden
 #detail li::before { content: ''; position: absolute; left: 7px; top: .625em; width: 12px; height: 12px; background: var(--red); transform: translateY(-50%);
   clip-path: polygon(35% 2%, 65% 2%, 90% 20%, 100% 50%, 90% 80%, 65% 98%, 35% 98%, 10% 80%, 0 50%, 10% 20%); }
 
-/* bottone "solo": mostra sul modello solo questo ambito */
-.cat .solo { position: absolute; right: 67px; top: 4px; height: 26px; padding: 0 10px; border: 1.5px solid var(--ink); background: transparent;
-  font: 400 14px 'Eiffel', sans-serif; letter-spacing: .06em; text-transform: uppercase; color: var(--ink); cursor: pointer; }
-.cat.solo-on .solo { background: var(--red); border-color: var(--red); color: #fff; }
-
-.split-effects { position: absolute; left: 728px; top: 716px; padding: 5px 9px; font-size: 13px; }
-.split-effects:disabled { opacity: 0.45; }
-#projection-links { border: 2px solid var(--ink); background: var(--paper); color: var(--ink); padding: 24px; }
-#projection-links ul { padding-left: 20px; }
-#projection-links li { margin-block: 8px; }
-#projection-links a { color: var(--ink); }
+/* Copertina video e schermata dello scenario */
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+#title-video, #instructions-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
+.result-heading { position: absolute; left: 71px; top: 76px; width: 530px; }
+.result-heading-line { display: flex; gap: 19px; align-items: center; }
+#result-code { margin: 0; color: var(--red); font-size: 43px; font-weight: 400; white-space: nowrap; }
+#result-rating, .btn.finish { background: var(--red); color: #fff;
+  clip-path: polygon(10px 0, calc(100% - 10px) 0, 100% 10px, 100% calc(100% - 10px),
+    calc(100% - 10px) 100%, 10px 100%, 0 calc(100% - 10px), 0 10px); }
+#result-rating { padding: 5px 10px; font-size: 32px; white-space: nowrap; }
+#result-summary { margin: 12px 0 0; max-width: 485px; font-size: 22px; line-height: 1.24; }
+#result-levels { position: absolute; left: 900px; top: 88px; margin: 0; padding: 0;
+  list-style: none; font-size: 21px; line-height: 1.23; text-transform: uppercase; }
+#result-levels li::before { content: ''; display: inline-block; vertical-align: 2px; margin-right: 14px;
+  width: 11px; height: 11px; background: var(--red); border-radius: 2px; transform: rotate(45deg); }
+#result-model { position: absolute; left: 148px; top: 262px; width: 934px; height: 391px; border: 0; }
+#result-loading { position: absolute; top: 435px; width: 100%; text-align: center; }
+.result-share { position: absolute; left: 64px; top: 675px; display: flex; align-items: center; gap: 23px; }
+.result-share p { width: 218px; margin: 0 0 18px; font-size: 19px; line-height: 1.25; }
+.result-url { color: var(--ink); font-size: 17px; }
+.btn.finish { position: absolute; top: 711px; right: 65px; width: 127px; height: 72px; font-size: 30px; }

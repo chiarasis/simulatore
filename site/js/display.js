@@ -1,32 +1,13 @@
+import { CATEGORIES, ORDER } from './content.js';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/OrbitControls.js';
-import { makeEffectTextures, effectUniforms, createMapLayer, createEmissionsLayer, FX_GLSL, advance, CAT_KEYS } from './effects.js';
-import { buildMeshes } from './modello3d.js';
+import { makeEffectTextures, effectUniforms, createMapLayer, createEmissionsLayer, advance, CAT_KEYS } from './effects.js';
+import { createModel } from './modello3d.js';
 import { preparaEffetti } from './prepara.js';
 import { createSync } from './sync.js';
-import { projectionForSlot, projectionFromSearch } from './proiezioni.js';
+import { projectionFromSearch, projectionWindows } from './proiezioni.js';
 import { loadPaths, createComunitaMesh } from './comunita.js';
 import { createJobsMesh, createFloraMesh } from './entita.js';
-
-// ── Colori degli oggetti del modello OBJ (nomi degli oggetti in Blender) ───────
-const OBJECT_COLORS = {
-  BASE: '#f1f1ed',
-  COMUNE: '#ecece8',
-  CAMPI: '#e4e5de',
-  RETI_ELETTRICHE: '#c2c2bd',
-  TRALICCI_ELETTRICITA: '#a8a8a3',
-  "CORSI_D'ACQUA": '#b4cdd4',
-  PARCHI: '#d6e2cd',
-  INDUSTRIE: '#e2e2dd',
-  CASCINE: '#dcd9d2',
-  ABITAZIONI: '#f7f7f4',
-  SCUOLE: '#f0eee9',
-  STRADE: '#c9c9c4',
-  DATACENTER: '#2b2b2b',
-};
-// Oggetti dell'OBJ da non mostrare: sagome piatte delle aree di calore e rumore (usate per disegnare gli effetti)
-const HIDDEN_OBJECTS = /^(calore|rumore)/i;
-const VERTICAL_EXAGGERATION = 1; // >1 per accentuare le altezze degli edifici
 
 const projector = document.documentElement.classList.contains('projector');
 const canvas = document.getElementById('scene');
@@ -75,13 +56,20 @@ resize();
 // mentre si muove uno slider, solo quell'ambito)
 const target = new THREE.Vector4(0, 0, 0, 0);
 const glide = new THREE.Vector4();
-let projection = projector ? null : projectionFromSearch(location.search);
+const projection = projector ? null : projectionFromSearch(location.search);
 const show = new THREE.Vector4(0, 0, 0, 0); // ambiti da mostrare (0/1): la comparsa è animata
 let uniforms = null;
 
+let mapState = {};
+let selectedFilter = null;
+const filterButtons = new Map();
+const splitButton = document.getElementById('split-effects');
+
 function applyState(msg) {
+  mapState = msg;
+  for (const [key, button] of filterButtons) button.setAttribute('aria-pressed', key === selectedFilter);
+
   if (projection) {
-    projection = projectionForSlot(msg.active, projection.slot) || projection;
     if (uniforms) uniforms.uEffect.value = projection.effect;
     document.title = `${projection.label} · The Clouded Issue`;
     document.getElementById('view-label').textContent = projection.label;
@@ -89,7 +77,7 @@ function applyState(msg) {
   CAT_KEYS.forEach((k, i) => {
     target.setComponent(i, Math.max(0, Math.min(3, +(msg.steps && msg.steps[k]) || 0)));
     glide.setComponent(i, msg.glide?.[k] ? 1 : 0);
-    show.setComponent(i, (projection ? k === projection.category : msg.show?.[k]) ? 1 : 0);
+    show.setComponent(i, (projection ? k === projection.category : selectedFilter ? k === selectedFilter : msg.show?.[k]) ? 1 : 0);
   });
 }
 
@@ -100,7 +88,10 @@ if (projection) {
 
 const sync = createSync((msg) => {
   if (msg.type === 'state') applyState(msg);
-  if (msg.type === 'reset') applyState({});
+  if (msg.type === 'reset') {
+    selectedFilter = null;
+    applyState({});
+  }
 });
 sync.send({ type: 'hello' });
 
@@ -126,6 +117,36 @@ if (projector) {
     openButton.textContent = document.fullscreenElement ? 'Esci da schermo intero' : 'Schermo intero';
   });
 } else {
+  const service = document.getElementById('map-service');
+  const dialog = document.getElementById('projection-links');
+  service.hidden = false;
+  for (const key of ORDER) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = CATEGORIES[key].label;
+    button.setAttribute('aria-pressed', 'false');
+    button.addEventListener('click', () => {
+      selectedFilter = selectedFilter === key ? null : key;
+      applyState(mapState);
+    });
+    service.querySelector('.map-filters').appendChild(button);
+    filterButtons.set(key, button);
+  }
+  const blockedLinks = dialog.querySelector('ul');
+  splitButton.addEventListener('click', () => {
+    const category = selectedFilter || mapState.active || ORDER[0];
+    blockedLinks.replaceChildren();
+    projectionWindows(category, mapState.steps?.[category] ?? 0).forEach(({ label, href, target }, i) => {
+      const features = `popup,width=920,height=720,left=${60 + i * 40},top=${60 + i * 40}`;
+      if (window.open(href, target, features)) return;
+      const item = document.createElement('li');
+      const link = document.createElement('a');
+      Object.assign(link, { href, target, textContent: label });
+      item.appendChild(link);
+      blockedLinks.appendChild(item);
+    });
+    if (blockedLinks.children.length) dialog.showModal();
+  });
   const projectorButton = document.getElementById('open-projector');
   projectorButton.hidden = false;
   projectorButton.addEventListener('click', () => {
@@ -136,36 +157,6 @@ if (projector) {
     const w = 1230, h = 855;
     const win = window.open('panel.html', 'clouded-panel', `width=${w},height=${h},left=${Math.max(0, screen.availWidth - w)},top=0`);
     if (win) win.focus();
-  });
-}
-
-// ── Materiale del modello: colore base + effetti proiettati dall'alto ──────────
-function makeMaterial(color) {
-  return new THREE.ShaderMaterial({
-    uniforms: { ...uniforms, uColor: { value: new THREE.Color(color) } },
-    vertexShader: /* glsl */`
-      varying vec3 vPos;
-      varying vec3 vNormal;
-      void main() {
-        vPos = position;
-        vNormal = normalize(normal);
-        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-      }`,
-    fragmentShader: /* glsl */`
-      uniform vec3 uColor;
-      varying vec3 vPos;
-      varying vec3 vNormal;
-      ${FX_GLSL}
-      void main() {
-        vec2 uv = vec2((vPos.x + 0.25) / 0.5, (vPos.z + 0.25) / 0.5);
-        vec3 col = applyEffects(uColor, uv);
-        vec3 n = normalize(vNormal);
-        if (n.y < -0.5) n = -n;                    // facce orientate verso il basso: trattale come superfici in piano
-        float l = 0.80 + 0.22 * max(dot(n, normalize(vec3(-0.35, 1.0, 0.45))), 0.0);
-        l -= 0.14 * (1.0 - abs(n.y));              // pareti verticali un po' più scure
-        gl_FragColor = vec4(col * l, 1.0);
-      }`,
-    side: THREE.DoubleSide,
   });
 }
 
@@ -181,23 +172,6 @@ const progress = (p) => {
 };
 
 let comunita = null, lavoro = null, flora = null;
-function addModel(meshes) {
-  const obj = buildMeshes(meshes);
-  const layerOrder = Object.keys(OBJECT_COLORS);
-  obj.traverse((m) => {
-    if (!m.isMesh) return;
-    const name = m.name;
-    if (HIDDEN_OBJECTS.test(name)) { m.visible = false; return; }
-    m.material = makeMaterial(OBJECT_COLORS[name] || '#dddddd');
-    m.renderOrder = layerOrder.indexOf(name);
-    // piccolo offset per evitare lo "z-fighting" tra strati quasi complanari
-    m.material.polygonOffset = true;
-    m.material.polygonOffsetFactor = -1 * Math.max(0, layerOrder.indexOf(name));
-    m.material.polygonOffsetUnits = -1 * Math.max(0, layerOrder.indexOf(name));
-  });
-  obj.scale.y = VERTICAL_EXAGGERATION;
-  scene.add(obj);
-}
 
 loadPaths().then(async (tdata) => {
   // Il worker prepara gli effetti e, per la vista 3D, anche i triangoli del modello.
@@ -219,7 +193,7 @@ loadPaths().then(async (tdata) => {
     map.position.set(-0.25, 0, -0.25);
     scene.add(map);
   } else {
-    addModel(meshes);
+    scene.add(createModel(meshes, uniforms));
   }
   progress(1);
   pct.textContent = '100%';
