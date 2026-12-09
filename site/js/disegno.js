@@ -436,7 +436,11 @@ export function buildEffects(m, N = 2048) {
   const rumore = sampler(noiseZones, G);
   const noiseEdge = sampler(distance(noiseZones.map((k) => Number(k < 0)), G), G, 1 / G);
 
-  const out = { origin: O, town: T, townLoops, N };
+  const municipalFaces = topFaces(m, 'COMUNE');
+  const municipalLoops = municipalFaces.length
+    ? contours(raster([municipalFaces], G), G).map((loop) => simplifyLoop(loop, 0.0025))
+    : [];
+  const out = { origin: O, town: T, townLoops, municipalLoops, N };
 
   // ── Comunità: case, strade del paese e piazza (pallini del movimento della comunità) ──
   const houseParts = parts(m, 'ABITAZIONI', { withFaces: true });

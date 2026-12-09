@@ -20,7 +20,14 @@
   .actions button:active { transform: translateY(1px); }
 
   html.projector, .projector body { background: #000; cursor: none; }
-  .projector #scene { inset: 50% auto auto 50%; width: 100vmin; height: 100vmin; transform: translate(-50%, -50%); }
+  .projector #scene { inset: 0 auto auto 0; width: 100vmin; height: 100vmin; transform-origin: 0 0; }
+  .projector.calibrating, .projector.calibrating body { cursor: auto; }
+  .calibration-point { position: fixed; z-index: 8; width: 38px; height: 38px; touch-action: none; cursor: grab;
+    transform: translate(-50%, -50%); border: 2px solid white; border-radius: 50%; color: white; background: #d82c18; }
+  .calibration-tools { position: fixed; z-index: 7; left: 50%; bottom: 18px; transform: translateX(-50%);
+    max-width: 92vw; width: max-content; padding: 10px 14px; background: #222; color: white; }
+  .calibration-tools p { margin: 0 0 6px; }
+  .calibration-tools button { margin-left: 8px; }
   .projector :is(.hint, .actions, #loader) { display: none; }
 
   #map-service { position: fixed; left: 24px; bottom: 22px; max-width: calc(100vw - 48px); color: var(--ink); }
@@ -38,6 +45,11 @@
   #loader .bar i { display: block; height: 100%; width: 0; background: var(--red); }
 
   .hint { position: fixed; right: 36px; top: 32px; font-size: 13px; opacity: .5; text-align: right; pointer-events: none; }
+  html.effect-projection, .effect-projection body, .effect-projection #loader { background: #000; color: #fff; }
+  .effect-projection .actions { display: none; }
+  .effect-projection #loader .t { color: #fff; }
+  .effect-projection .hint { left: 16px; right: 16px; top: 16px; font-size: clamp(24px, 5vw, 52px);
+    color: #fff; opacity: 1; text-align: center; }
 </style>
 <script type="importmap">
 { "imports": { "three": "./vendor/three/three.module.js", "three/addons/": "./vendor/three/" } }
@@ -45,6 +57,21 @@
 </head>
 <body>
 <canvas id="scene"></canvas>
+<svg width="0" height="0" aria-hidden="true" style="position:absolute">
+  <defs><clipPath id="projector-mask" clipPathUnits="objectBoundingBox"><path id="projector-outline" clip-rule="evenodd"/></clipPath></defs>
+</svg>
+<div id="calibration" hidden>
+  <button type="button" class="calibration-point" aria-label="Angolo in alto a sinistra">1</button>
+  <button type="button" class="calibration-point" aria-label="Angolo in alto a destra">2</button>
+  <button type="button" class="calibration-point" aria-label="Angolo in basso a destra">3</button>
+  <button type="button" class="calibration-point" aria-label="Angolo in basso a sinistra">4</button>
+  <div class="calibration-tools">
+    <p id="calibration-status" aria-live="polite"></p>
+    <label><input id="calibration-mask" type="checkbox" disabled> <span id="calibration-mask-label">Maschera</span></label>
+    <button id="calibration-reset" type="button">Ripristina angoli</button>
+    <button id="calibration-close" type="button">Chiudi</button>
+  </div>
+</div>
 
 <div class="hint" id="view-label">Trascina per ruotare · rotella per zoom</div>
 

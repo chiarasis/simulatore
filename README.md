@@ -23,3 +23,9 @@ node site/server.js
 Apri [localhost:8080](http://localhost:8080/). Il terminale mostra anche l'indirizzo del pannello per gli altri dispositivi collegati alla stessa rete.
 
 Per generare una copia del sito statico, esegui `bash scripts/build-pages.sh _site` con una cartella di destinazione nuova.
+
+## Calibrazione della proiezione
+
+Apri **Proietta mappa** e premi **F** per passare a schermo intero prima di calibrare. Premi **C** per mostrare i quattro punti, trascinali sui quattro angoli della mappa fisica e premi di nuovo **C** per tornare alla proiezione. Puoi regolare un punto selezionandolo e usando le frecce. Con **Maiusc** lo spostamento è di dieci pixel.
+
+Il browser salva le posizioni su quel dispositivo. **Ripristina angoli** riporta la proiezione al quadrato centrato. La maschera opzionale oscura l'esterno del contorno disponibile nel modello. Con l'OBJ attuale si usa il centro abitato.

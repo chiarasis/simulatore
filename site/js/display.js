@@ -1,3 +1,4 @@
+import { calibrateProjector } from './calibrazione.js';
 import { CATEGORIES, ORDER } from './content.js';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/OrbitControls.js';
@@ -5,24 +6,30 @@ import { makeEffectTextures, effectUniforms, createMapLayer, createEmissionsLaye
 import { createModel } from './modello3d.js';
 import { preparaEffetti } from './prepara.js';
 import { createSync } from './sync.js';
-import { projectionFromSearch, projectionWindows } from './proiezioni.js';
+import { projectionForSlot, projectionFromSearch, projectionWindows } from './proiezioni.js';
 import { loadPaths, createComunitaMesh } from './comunita.js';
 import { createJobsMesh, createFloraMesh } from './entita.js';
 
 const projector = document.documentElement.classList.contains('projector');
+let projection = projector ? null : projectionFromSearch(location.search);
+document.documentElement.classList.toggle('effect-projection', Boolean(projection));
 const canvas = document.getElementById('scene');
+const setProjectorOutline = projector ? calibrateProjector(canvas) : null;
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-renderer.setClearColor(projector ? '#000000' : '#ecece8');
+renderer.setClearColor(projector || projection ? '#000000' : '#ecece8');
 
 const scene = new THREE.Scene();
-const camera = projector
+const camera = projector || projection
   ? new THREE.OrthographicCamera(-0.25, 0.25, 0.25, -0.25, 0.005, 20)
   : new THREE.PerspectiveCamera(32, 1, 0.005, 20);
 let controls;
 if (projector) {
   camera.position.set(0, 1, 0);
   camera.up.set(0, 0, -1); // nord in alto, come nella mappa del pannello
+  camera.lookAt(0, 0, 0);
+} else if (projection) {
+  camera.position.set(0, 1, 0.22);
   camera.lookAt(0, 0, 0);
 } else {
   camera.position.set(0.05, 0.62, 0.72);
@@ -45,7 +52,16 @@ function resize() {
     return;
   }
   renderer.setSize(w, h, false);
-  camera.aspect = w / h;
+  if (projection) {
+    const aspect = w / h;
+    const halfHeight = Math.max(0.33, 0.29 / aspect);
+    camera.top = halfHeight;
+    camera.bottom = -halfHeight;
+    camera.left = -halfHeight * aspect;
+    camera.right = halfHeight * aspect;
+  } else {
+    camera.aspect = w / h;
+  }
   camera.updateProjectionMatrix();
 }
 window.addEventListener('resize', resize);
@@ -56,7 +72,6 @@ resize();
 // mentre si muove uno slider, solo quell'ambito)
 const target = new THREE.Vector4(0, 0, 0, 0);
 const glide = new THREE.Vector4();
-const projection = projector ? null : projectionFromSearch(location.search);
 const show = new THREE.Vector4(0, 0, 0, 0); // ambiti da mostrare (0/1): la comparsa è animata
 let uniforms = null;
 
@@ -70,6 +85,7 @@ function applyState(msg) {
   for (const [key, button] of filterButtons) button.setAttribute('aria-pressed', key === selectedFilter);
 
   if (projection) {
+    projection = projectionForSlot(msg.active, projection.slot) || projection;
     if (uniforms) uniforms.uEffect.value = projection.effect;
     document.title = `${projection.label} · The Clouded Issue`;
     document.getElementById('view-label').textContent = projection.label;
@@ -109,14 +125,7 @@ if (projector) {
       toggleFullscreen();
     }
   });
-} else if (projection) {
-  openButton.textContent = 'Schermo intero';
-  openButton.hidden = !document.fullscreenEnabled;
-  openButton.addEventListener('click', toggleFullscreen);
-  document.addEventListener('fullscreenchange', () => {
-    openButton.textContent = document.fullscreenElement ? 'Esci da schermo intero' : 'Schermo intero';
-  });
-} else {
+} else if (!projection) {
   const service = document.getElementById('map-service');
   const dialog = document.getElementById('projection-links');
   service.hidden = false;
@@ -192,6 +201,7 @@ loadPaths().then(async (tdata) => {
     map.scale.setScalar(0.5);
     map.position.set(-0.25, 0, -0.25);
     scene.add(map);
+    setProjectorOutline(fx.municipalLoops.length ? fx.municipalLoops : fx.townLoops, fx.municipalLoops.length > 0);
   } else {
     scene.add(createModel(meshes, uniforms));
   }
