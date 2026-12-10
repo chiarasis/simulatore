@@ -162,17 +162,18 @@ vec3 applyEffects(vec3 col, vec2 uv) {
     if (allowsEffect(0)) {
       const float pitch = 6.0 / 2048.0;
       vec2 cc = (floor(uv / pitch) + 0.5) * pitch;
-      float h = texture(uSB, cc).r * 4.5;                    // da che tacca si scalda (sfumato, senza bordi)
+      vec4 heatData = texture(uSB, cc);
+      float h = heatData.r * 4.5;                    // da che tacca si scalda (sfumato, senza bordi)
       // segue le zone di calore (tacche 2, 3, 4); il bordo è sfumato e un po' irregolare
       float blobs = fbm(cc * 9.0 + vec2(uTime * 0.012, -uTime * 0.009));
       // resta dentro l'area: il bordo si sfuma solo verso l'interno, con un'irregolarità morbida
-      float dcd = texture(uSB, cc).a * 0.5;
+      float dcd = heatData.a * 0.5;
       float close = 1.0 - smoothstep(0.025, 0.20, dcd);
       float heat = smoothstep(h + 0.03, h + 0.68, p.x - 0.30 * blobs);
       float far = smoothstep(0.15, 0.55, dcd);
       float swell = 0.5 + 0.5 * sin(uTime * 0.35 + blobs * 6.0);
       // più macchie: dentro le zone il retino ha chiazze più piene e più vuote; fuori qualche chiazza isolata
-      float spots = fbm(cc * 16.0 + vec2(-uTime * 0.01, uTime * 0.014));
+      float spots = vnoise(cc * 16.0 + vec2(-uTime * 0.01, uTime * 0.014));
       heat *= mix(0.85, 1.0, smoothstep(0.35, 0.6, spots));   // solo un po' di variazione dentro l'area
       float k = heat * (0.82 + 0.2 * swell);
       // nelle parti esterne il retino si dirada: le celle dispari si spengono (passo doppio)
@@ -185,9 +186,8 @@ vec3 applyEffects(vec3 col, vec2 uv) {
       if (close > 0.01) {
         vec2 c2 = floor(uv / pitch + 0.5) * pitch; // centro sfalsato più vicino
         float h2 = texture(uSB, c2).r * 4.5;
-        float b2 = fbm(c2 * 9.0 + vec2(uTime * 0.012, -uTime * 0.009));
-        float heat2 = smoothstep(h2 + 0.03, h2 + 0.68, p.x - 0.30 * b2);
-        float rad2 = pitch * 0.52 * clamp(heat2 * close * (0.7 + 0.4 * b2), 0.0, 1.0);
+        float heat2 = smoothstep(h2 + 0.03, h2 + 0.68, p.x - 0.30 * blobs);
+        float rad2 = pitch * 0.52 * clamp(heat2 * close * (0.7 + 0.4 * blobs), 0.0, 1.0);
         dotA = max(dotA, heatDot(uv - c2, rad2, pitch, soft));
       }
       col = over(col, vec4(1.0, 0.353, 0.212, 1.0), dotA * 0.95);
@@ -343,21 +343,22 @@ vec4 emissions(vec2 uv) {
 }
 `;
 
-export function createMapLayer(uniforms, basemap) {
+export function createMapLayer(uniforms, basemap, baseVisibility = { value: 1 }) {
   const geometry = new THREE.PlaneGeometry(1, 1);
   geometry.translate(0.5, 0.5, 0);
   const material = new THREE.ShaderMaterial({
-    uniforms: { ...uniforms, uBase: { value: basemap } },
+    uniforms: { ...uniforms, uBase: { value: basemap }, uBaseVisibility: baseVisibility },
     side: THREE.DoubleSide,
     vertexShader: /* glsl */`
       varying vec2 vUv;
       void main() { vUv = position.xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
     fragmentShader: /* glsl */`
       uniform sampler2D uBase;
+      uniform float uBaseVisibility;
       varying vec2 vUv;
       ${FX_GLSL}
       void main() {
-        vec3 col = texture(uBase, vUv).rgb;
+        vec3 col = texture(uBase, vUv).rgb * uBaseVisibility;
         gl_FragColor = vec4(applyEffects(col, vUv), 1.0);
       }`,
   });

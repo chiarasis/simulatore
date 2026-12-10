@@ -22,7 +22,6 @@ const OBJECT_COLORS = {
   COMUNE: '#ecece8',
   CAMPI: '#e4e5de',
   RETI_ELETTRICHE: '#c2c2bd',
-  TRALICCI_ELETTRICITA: '#a8a8a3',
   "CORSI_D'ACQUA": '#b4cdd4',
   PARCHI: '#d6e2cd',
   INDUSTRIE: '#e2e2dd',
@@ -33,7 +32,7 @@ const OBJECT_COLORS = {
   DATACENTER: '#2b2b2b',
 };
 // Oggetti dell'OBJ da non mostrare: sagome piatte delle aree di calore e rumore (usate per disegnare gli effetti)
-const HIDDEN_OBJECTS = /^(calore|rumore)/i;
+const HIDDEN_OBJECTS = /^(calore|rumore|TRALICCI_ELETTRICITA)/i;
 const VERTICAL_EXAGGERATION = 1; // >1 per accentuare le altezze degli edifici
 
 // ── Materiale del modello: colore base + effetti proiettati dall'alto ──────────
@@ -66,14 +65,14 @@ function makeMaterial(color, uniforms) {
   });
 }
 
-export function createModel(meshes, uniforms) {
+export function createModel(meshes, uniforms, colors = {}) {
   const obj = buildMeshes(meshes);
   const layerOrder = Object.keys(OBJECT_COLORS);
   obj.traverse((m) => {
     if (!m.isMesh) return;
     const name = m.name;
     if (HIDDEN_OBJECTS.test(name)) { m.visible = false; return; }
-    m.material = makeMaterial(OBJECT_COLORS[name] || '#dddddd', uniforms);
+    m.material = makeMaterial(colors[name] || OBJECT_COLORS[name] || '#dddddd', uniforms);
     m.renderOrder = layerOrder.indexOf(name);
     // piccolo offset per evitare lo "z-fighting" tra strati quasi complanari
     m.material.polygonOffset = true;

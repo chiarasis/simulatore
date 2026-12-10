@@ -34,10 +34,21 @@ export function createJobsMesh(data, opts = {}) {
   const spots = data.spots.length ? data.spots : jobs.map((j) => [j.u, j.v]);
   const O = data.origin;
   const mesh = createDotMesh({ max: Math.max(1, jobs.length), color: C.color, stroke: C.color, radius: C.radius, order: 99, ...opts });
+  const spacing = 2 * C.radius + 0.0005;
+  const occupied = (agent, x, y) => jobs.some((other) =>
+    other !== agent && other.alpha >= 0.01 && Math.hypot(other.x - x, other.y - y) < spacing);
   const near = (a) => {
-    const list = spots.filter((s) => Math.hypot(s[0] - a.x, s[1] - a.y) < 0.022);
-    return list.length ? pick(list) : pick(spots);
+    const free = spots.filter(([x, y]) => !occupied(a, x, y));
+    const local = free.filter(([x, y]) => Math.hypot(x - a.x, y - a.y) < 0.022);
+    return pick(local.length ? local : free) || [a.x, a.y];
   };
+  function moveJob(a, speed, dt) {
+    const { x, y } = a;
+    const arrived = stepTo(a, a.tx, a.ty, speed, dt);
+    if (!occupied(a, a.x, a.y)) return arrived ? 'arrived' : 'moving';
+    a.x = x; a.y = y;
+    return 'blocked';
+  }
   mesh.userData.update = (dt, s, vis) => {
     vis = +vis;
     mesh.visible = vis > 0.001;
@@ -47,7 +58,10 @@ export function createJobsMesh(data, opts = {}) {
     for (const a of jobs) {
       const want = on(P, 0, a.r) && !on(P, a.kd, a.rd);
       if (want && a.state !== 'in') {
-        if (a.state === 'out' || a.alpha < 0.05) { a.x = a.u; a.y = a.v; }
+        if (a.state === 'out' || a.alpha < 0.01) {
+          if (occupied(a, a.u, a.v)) continue;
+          a.x = a.u; a.y = a.v;
+        }
         a.state = 'in'; a.tx = a.x; a.ty = a.y;
       } else if (!want && a.state === 'in') {
         // se ne va: si allontana dal data center
@@ -56,13 +70,17 @@ export function createJobsMesh(data, opts = {}) {
       }
       if (a.state === 'in') {
         if (a.wait > 0) a.wait -= dt;
-        else if (stepTo(a, a.tx, a.ty, C.speed, dt)) { [a.tx, a.ty] = near(a); a.wait = rand(0.3, 2.5); }
+        else if (moveJob(a, C.speed, dt) !== 'moving') {
+          [a.tx, a.ty] = near(a);
+          a.wait = rand(0.3, 2.5);
+        }
         a.alpha += (1 - a.alpha) * Math.min(1, dt * 3);
       } else if (a.state === 'leaving') {
-        const done = stepTo(a, a.tx, a.ty, C.leaveSpeed, dt);
+        const movement = moveJob(a, C.leaveSpeed, dt);
         const left = Math.hypot(a.tx - a.x, a.ty - a.y);
         a.alpha = Math.min(a.alpha, clamp01(left / 0.08));
-        if (done) a.state = 'out';
+        if (movement === 'blocked') a.alpha *= Math.max(0, 1 - dt * 2);
+        if (movement === 'arrived' || a.alpha < 0.01) a.state = 'out';
       } else {
         a.alpha += (0 - a.alpha) * Math.min(1, dt * 3);
       }

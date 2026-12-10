@@ -14,7 +14,11 @@ const projector = document.documentElement.classList.contains('projector');
 let projection = projector ? null : projectionFromSearch(location.search);
 document.documentElement.classList.toggle('effect-projection', Boolean(projection));
 const canvas = document.getElementById('scene');
-const setProjectorOutline = projector ? calibrateProjector(canvas) : null;
+const projectorBase = { value: 1 };
+const setProjectorOutline = projector ? calibrateProjector(canvas, {
+  toggleFullscreen,
+  onEffectsOnly: (enabled) => { projectorBase.value = enabled ? 0 : 1; },
+}) : null;
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 renderer.setClearColor(projector || projection ? '#000000' : '#ecece8');
@@ -24,6 +28,35 @@ const camera = projector || projection
   ? new THREE.OrthographicCamera(-0.25, 0.25, 0.25, -0.25, 0.005, 20)
   : new THREE.PerspectiveCamera(32, 1, 0.005, 20);
 let controls;
+let projectionAnchors;
+let healthZoomLevel = 0;
+
+function frameProjection() {
+  const aspect = window.innerWidth / window.innerHeight;
+  let span = projection.span + projection.zoomPerLevel * healthZoomLevel;
+  const halfHeightPerSpan = 1 / (2 * Math.max(aspect, 1));
+  if (projectionAnchors) {
+    const { origin, town } = projectionAnchors;
+    const weight = projection.townWeight;
+    const x = (origin[0] + (town[0] - origin[0]) * weight - 0.5) * 0.5;
+    const z = (origin[1] + (town[1] - origin[1]) * weight - 0.5) * 0.5;
+    const tilt = 0.22;
+    if (projection.zoomPerLevel) {
+      // Mantieni l'inquadratura all'interno del piano anche quando si allarga.
+      const maxHalfWidth = 0.245 - Math.abs(x);
+      const maxHalfHeight = (0.245 - Math.abs(z)) / Math.hypot(1, tilt);
+      span = Math.min(span, maxHalfWidth / (halfHeightPerSpan * aspect), maxHalfHeight / halfHeightPerSpan);
+    }
+    camera.position.set(x, 1, z + tilt);
+    camera.lookAt(x, 0, z);
+  }
+  const halfHeight = span * halfHeightPerSpan;
+  camera.top = halfHeight;
+  camera.bottom = -halfHeight;
+  camera.left = -halfHeight * aspect;
+  camera.right = halfHeight * aspect;
+  camera.updateProjectionMatrix();
+}
 if (projector) {
   camera.position.set(0, 1, 0);
   camera.up.set(0, 0, -1); // nord in alto, come nella mappa del pannello
@@ -52,17 +85,11 @@ function resize() {
     return;
   }
   renderer.setSize(w, h, false);
-  if (projection) {
-    const aspect = w / h;
-    const halfHeight = Math.max(0.33, 0.29 / aspect);
-    camera.top = halfHeight;
-    camera.bottom = -halfHeight;
-    camera.left = -halfHeight * aspect;
-    camera.right = halfHeight * aspect;
-  } else {
+  if (projection) frameProjection();
+  else {
     camera.aspect = w / h;
+    camera.updateProjectionMatrix();
   }
-  camera.updateProjectionMatrix();
 }
 window.addEventListener('resize', resize);
 resize();
@@ -85,10 +112,14 @@ function applyState(msg) {
   for (const [key, button] of filterButtons) button.setAttribute('aria-pressed', key === selectedFilter);
 
   if (projection) {
+    const previousEffect = projection.effect;
     projection = projectionForSlot(msg.active, projection.slot) || projection;
+    if (projection.effect !== previousEffect) frameProjection();
     if (uniforms) uniforms.uEffect.value = projection.effect;
     document.title = `${projection.label} · The Clouded Issue`;
-    document.getElementById('view-label').textContent = projection.label;
+    const level = Math.max(0, Math.min(3, Math.round(Number(msg.steps?.[projection.category]) || 0)));
+    document.getElementById('effect-description').textContent =
+      CATEGORIES[projection.category].scenarios[level].bullets[projection.bullet];
   }
   CAT_KEYS.forEach((k, i) => {
     target.setComponent(i, Math.max(0, Math.min(3, +(msg.steps && msg.steps[k]) || 0)));
@@ -188,6 +219,10 @@ loadPaths().then(async (tdata) => {
     if (p > 0.8) ltext.firstChild.textContent = 'Preparazione degli effetti… ';
     progress(p);
   });
+  if (projection) {
+    projectionAnchors = { origin: fx.origin, town: fx.town };
+    frameProjection();
+  }
   const textures = makeEffectTextures(fx, renderer);
   uniforms = effectUniforms(textures, fx.origin, projection?.effect, fx.town);
   const dots = { plane: 'xz', scale: 0.5, lift: 0.0012 };
@@ -196,14 +231,14 @@ loadPaths().then(async (tdata) => {
   flora = createFloraMesh(fx.flora, dots);
   scene.add(comunita, lavoro, flora, createEmissionsLayer(uniforms, { ground: true, lift: 0.0012 }));
   if (projector) {
-    const map = createMapLayer(uniforms, textures.basemap);
+    const map = createMapLayer(uniforms, textures.basemap, projectorBase);
     map.rotation.x = Math.PI / 2;
     map.scale.setScalar(0.5);
     map.position.set(-0.25, 0, -0.25);
     scene.add(map);
     setProjectorOutline(fx.municipalLoops.length ? fx.municipalLoops : fx.townLoops, fx.municipalLoops.length > 0);
   } else {
-    scene.add(createModel(meshes, uniforms));
+    scene.add(createModel(meshes, uniforms, projection ? { DATACENTER: '#c4c4bf' } : {}));
   }
   progress(1);
   pct.textContent = '100%';
@@ -220,6 +255,13 @@ function frame() {
     advance(uniforms.uStep.value, target, uniforms.uShow.value, show, dt, glide);
     uniforms.uTime.value = clock.elapsedTime;
     const step = uniforms.uStep.value, vis = uniforms.uShow.value;
+    if (projection?.zoomPerLevel) {
+      const nextZoom = THREE.MathUtils.damp(healthZoomLevel, step.x, 6, dt);
+      if (Math.abs(nextZoom - healthZoomLevel) > 0.0001) {
+        healthZoomLevel = nextZoom;
+        frameProjection();
+      }
+    }
     const only = (effect, v) => (!projection || projection.effect === effect ? v : 0);
     comunita.userData.update(dt, step.y, only(7, vis.y));
     lavoro.userData.update(dt, step.y, only(6, vis.y));

@@ -25,11 +25,13 @@ export function cornerMatrix(points, side) {
   ];
 }
 
-export function calibrateProjector(canvas) {
+export function calibrateProjector(canvas, { toggleFullscreen, onEffectsOnly }) {
   const panel = document.getElementById('calibration');
   const handles = [...panel.querySelectorAll('.calibration-point')];
   const status = document.getElementById('calibration-status');
   const maskToggle = document.getElementById('calibration-mask');
+  const effectsToggle = document.getElementById('calibration-effects');
+  const fullscreenButton = document.getElementById('calibration-fullscreen');
   const path = document.getElementById('projector-outline');
   let points = null;
 
@@ -38,11 +40,14 @@ export function calibrateProjector(canvas) {
     if (Array.isArray(saved?.points) && saved.points.every((p) => Array.isArray(p) && p.length === 2)
       && cornerMatrix(saved.points, 1)) points = saved.points;
     maskToggle.checked = saved?.mask === true;
+    effectsToggle.checked = saved?.effectsOnly === true;
   } catch { /* La calibrazione può essere usata anche senza memoria persistente. */ }
+
+  onEffectsOnly(effectsToggle.checked);
 
   function save() {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify({ points, mask: maskToggle.checked }));
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({ points, mask: maskToggle.checked, effectsOnly: effectsToggle.checked }));
       status.textContent = 'Calibrazione salvata.';
     } catch {
       status.textContent = 'Calibrazione applicata per questa sessione.';
@@ -50,7 +55,7 @@ export function calibrateProjector(canvas) {
   }
 
   function defaultPoints() {
-    const side = Math.min(innerWidth, innerHeight);
+    const side = Math.min(innerWidth, innerHeight) * 0.92;
     const x = (1 - side / innerWidth) / 2;
     const y = (1 - side / innerHeight) / 2;
     return [[x, y], [1 - x, y], [1 - x, 1 - y], [x, 1 - y]];
@@ -113,8 +118,24 @@ export function calibrateProjector(canvas) {
     render();
     save();
   });
+  effectsToggle.addEventListener('change', () => {
+    onEffectsOnly(effectsToggle.checked);
+    save();
+  });
+  fullscreenButton.disabled = !document.fullscreenEnabled;
+  fullscreenButton.addEventListener('click', async () => {
+    try {
+      await toggleFullscreen();
+      if (document.fullscreenElement && !panel.hidden) toggle();
+    } catch {
+      status.textContent = 'Schermo intero non disponibile in questa finestra.';
+    }
+  });
   window.addEventListener('resize', render);
-  document.addEventListener('fullscreenchange', render);
+  document.addEventListener('fullscreenchange', () => {
+    fullscreenButton.textContent = document.fullscreenElement ? 'Esci da schermo intero' : 'Schermo intero';
+    render();
+  });
   document.addEventListener('keydown', (event) => {
     if (event.key.toLowerCase() === 'c' && !event.repeat && !event.metaKey && !event.ctrlKey && !event.altKey) toggle();
   });

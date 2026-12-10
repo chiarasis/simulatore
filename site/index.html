@@ -27,7 +27,7 @@
   .calibration-tools { position: fixed; z-index: 7; left: 50%; bottom: 18px; transform: translateX(-50%);
     max-width: 92vw; width: max-content; padding: 10px 14px; background: #222; color: white; }
   .calibration-tools p { margin: 0 0 6px; }
-  .calibration-tools button { margin-left: 8px; }
+  .calibration-tools :is(button, label + label) { margin-left: 8px; }
   .projector :is(.hint, .actions, #loader) { display: none; }
 
   #map-service { position: fixed; left: 24px; bottom: 22px; max-width: calc(100vw - 48px); color: var(--ink); }
@@ -48,8 +48,13 @@
   html.effect-projection, .effect-projection body, .effect-projection #loader { background: #000; color: #fff; }
   .effect-projection .actions { display: none; }
   .effect-projection #loader .t { color: #fff; }
-  .effect-projection .hint { left: 16px; right: 16px; top: 16px; font-size: clamp(24px, 5vw, 52px);
-    color: #fff; opacity: 1; text-align: center; }
+  .effect-projection .hint { display: none; }
+  .effect-caption { display: none; }
+  .effect-projection .effect-caption { display: block; position: fixed; left: 5vw; bottom: 6vh;
+    max-width: 90vw; color: #fff; pointer-events: none; }
+  .effect-caption p { margin: 0; font-size: clamp(19px, 3.2vw, 48px); line-height: 1.34; }
+  .effect-caption span { padding: .08em .25em; background: var(--red); color: #fff;
+    -webkit-box-decoration-break: clone; box-decoration-break: clone; }
 </style>
 <script type="importmap">
 { "imports": { "three": "./vendor/three/three.module.js", "three/addons/": "./vendor/three/" } }
@@ -68,12 +73,18 @@
   <div class="calibration-tools">
     <p id="calibration-status" aria-live="polite"></p>
     <label><input id="calibration-mask" type="checkbox" disabled> <span id="calibration-mask-label">Maschera</span></label>
+    <label><input id="calibration-effects" type="checkbox"> Solo effetti</label>
+    <button id="calibration-fullscreen" type="button">Schermo intero</button>
     <button id="calibration-reset" type="button">Ripristina angoli</button>
     <button id="calibration-close" type="button">Chiudi</button>
   </div>
 </div>
 
 <div class="hint" id="view-label">Trascina per ruotare · rotella per zoom</div>
+
+<div class="effect-caption">
+  <p><span id="effect-description"></span></p>
+</div>
 
 <div class="actions">
   <button id="open-projector" type="button" title="Apri la mappa in una finestra separata" hidden>Proietta mappa</button>

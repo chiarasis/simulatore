@@ -1,9 +1,10 @@
 // Gli ID corrispondono ai livelli isolabili nello shader di effects.js.
+// Ogni vista indica il peso del centro abitato rispetto al data center e la larghezza in unità della scena.
 export const PROJECTIONS = {
-  salute: [[0, 'Calore'], [1, 'Rumore'], [2, 'Emissioni']],
-  ambiente: [[3, 'Consumo di suolo'], [4, 'Flora e fauna'], [5, 'Falda']],
-  economia: [[6, 'Posti di lavoro'], [7, 'Movimento della comunità'], [8, 'Svalutazione immobiliare']],
-  energia: [[9, 'Pressione sulle case'], [10, 'Bollette'], [11, 'Tralicci']],
+  salute: [[0, 'Calore', 0, 0.29, 1, 0.028], [1, 'Rumore', 0, 0.29, 0, 0.022], [2, 'Emissioni', 0.1, 0.33, 2, 0.035]],
+  ambiente: [[3, 'Consumo di suolo', 0.30, 0.38], [4, 'Flora e fauna', 0.27, 0.37], [5, 'Falda', 0.35, 0.43]],
+  economia: [[6, 'Posti di lavoro', 0, 0.21], [7, 'Movimento della comunità', 0.55, 0.46], [8, 'Svalutazione immobiliare', 1, 0.30]],
+  energia: [[9, 'Pressione sulle case', 1, 0.30], [10, 'Bollette', 1, 0.28], [11, 'Tralicci', 0.35, 0.45]],
 };
 
 export function projectionFromSearch(search) {
@@ -16,8 +17,10 @@ export function projectionFromSearch(search) {
 
 export function projectionForSlot(category, slot) {
   if (!Object.hasOwn(PROJECTIONS, category)) return null;
-  const [effect, label] = PROJECTIONS[category][slot];
-  return { category, slot, effect, label };
+  const view = PROJECTIONS[category]?.[slot];
+  if (!view) return null;
+  const [effect, label, townWeight, span, bullet = slot, zoomPerLevel = 0] = view;
+  return { category, slot, effect, label, townWeight, span, bullet, zoomPerLevel };
 }
 
 export function projectionWindows(category, step) {

@@ -377,7 +377,6 @@ export function buildEffects(m, N = 2048) {
     strade: topFaces(m, 'STRADE'),
     acqua: topFaces(m, /^(?:ACQUA|CORS[OI][ _]D[' _-]?ACQUA|FIUM[EI]|ROGGI[AE]|CANAL[EI]|NAVIGLI[O]?)(?:[._ -]|$)/i, { all: true }),
     reti: topFaces(m, 'RETI_ELETTRICHE', { all: true }),
-    tralicci: topFaces(m, 'TRALICCI_ELETTRICITA'),
   };
   const zonePolys = (re) => topFaces(m, re, { all: true });
 
@@ -725,11 +724,13 @@ export function buildEffects(m, N = 2048) {
       } else {
         const ax = it.a[0] * N, ay = it.a[1] * N, bx = it.b[0] * N, by = it.b[1] * N;
         const L = Math.hypot(bx - ax, by - ay), n = Math.max(1, Math.round(L / (4.5 * f)));
-        for (let i = 0; i <= n; i++) {
-          const t = i / n;
-          Ltr.draw((c) => diamond(c, ax + (bx - ax) * t, ay + (by - ay) * t, 5 * f),
-            { fill: i % 2 ? PALETTE.traliccio : PALETTE.tralicciCentro },
-            { ...code, f: phase(it.a[0] + (it.b[0] - it.a[0]) * t, it.a[1] + (it.b[1] - it.a[1]) * t) });
+        for (let i = 0; i < n; i++) {
+          const t = i / n, end = (i + 1) / n;
+          Ltr.draw((c) => {
+            c.moveTo(ax + (bx - ax) * t, ay + (by - ay) * t);
+            c.lineTo(ax + (bx - ax) * end, ay + (by - ay) * end);
+          }, { stroke: PALETTE.traliccio, width: 3.2 * f },
+          { ...code, f: phase(it.a[0] + (it.b[0] - it.a[0]) * t, it.a[1] + (it.b[1] - it.a[1]) * t) });
         }
       }
     });
@@ -869,7 +870,6 @@ function drawBasemap(F, N) {
   fill(F.parchi, '#d9e6cf');
   fill(F.strade, '#c3c3be');
   fill(F.reti, '#cfcfca');
-  fill(F.tralicci, '#c4c4bf');
   fill(F.industrie, '#d2d2cd');
   fill(F.cascine, '#cbc7bf');
   fill(F.case, '#b3b3ae');
