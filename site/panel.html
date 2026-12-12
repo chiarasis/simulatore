@@ -29,17 +29,11 @@
 
   <!-- Pannello di controllo -->
   <section class="screen control" data-screen="5">
+    <canvas id="panel-effects" aria-hidden="true"></canvas>
     <header>
-      <h2>Che impatto avrà il data center<br>su Lacchiarella?</h2>
-      <p>Seleziona lo scenario che ritieni più probabile per ciascuno dei 4 ambiti<br>e visualizza l’impatto sulla mappa.</p>
+      <p>Seleziona lo scenario che ritieni più probabile per ciascuno<br>degli ambiti e visualizza l’impatto sulla mappa.</p>
     </header>
     <div id="sliders"></div>
-
-    <aside id="detail" class="hidden">
-      <div class="minimap"><canvas id="minimap"></canvas></div>
-      <h3 id="detail-title"></h3>
-      <ul id="detail-list"></ul>
-    </aside>
 
     <button id="confirm" class="btn grey confirm" disabled>Conferma</button>
   </section>

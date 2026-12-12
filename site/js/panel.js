@@ -1,12 +1,12 @@
 import { showResult } from './risultato.js';
 import * as THREE from 'three';
-import { CATEGORIES, ORDER, MINIMAP_VIEW, SETTINGS } from './content.js';
-import { makeEffectTextures, effectUniforms, createMapLayer, createEmissionsLayer, advance, CAT_KEYS } from './effects.js';
+import { CATEGORIES, ORDER, SETTINGS } from './content.js';
+import { makeEffectTextures } from './effects.js';
+import { createStudioRenderer } from '../vendor/nuvola-generativa/motore.js';
 import { preparaEffetti } from './prepara.js';
 import { createSync } from './sync.js';
 import { createResultMap } from './mappa-risultato.js';
-import { loadPaths, createComunitaMesh } from './comunita.js';
-import { createJobsMesh, createFloraMesh } from './entita.js';
+import { loadPaths } from './comunita.js';
 
 const IDLE_RESET_MS = 3 * 60 * 1000; // dopo 3 minuti senza interazioni torna alla copertina
 const MAX_LEVEL = SETTINGS.maxLevel;        // estremi degli scenari: 0–3
@@ -24,7 +24,7 @@ fit();
 const steps = Object.fromEntries(ORDER.map((k) => [k, 0])); // posizione continua per ambito (0–3)
 const glide = Object.fromEntries(ORDER.map((k) => [k, false]));
 const touched = new Set();  // ambiti con cui si è interagito
-let active = null;          // ultimo ambito toccato (mostrato nella mini-mappa)
+let active = null;          // ultimo ambito toccato (mostrato sullo sfondo)
 
 let stateFrame;
 const sync = createSync((msg) => {
@@ -73,7 +73,6 @@ function reset() {
   touched.clear();
   document.querySelectorAll('.cat').forEach((c) => c.classList.remove('touched'));
   active = null;
-  updateDetail();
   updateConfirm();
   sync.send({ type: 'reset' });
   sendState();
@@ -88,11 +87,11 @@ function bumpIdle() {
 ['pointerdown', 'pointermove'].forEach((ev) => window.addEventListener(ev, bumpIdle, { passive: true }));
 
 // ── Slider continui ─────────────────────────────────────────────
-const TRACK_LEFT = 68;
+const TRACK_LEFT = 1;
 const TRACK_WIDTH = 551;
 const TRACK_X0 = 6;     // centro della maniglia al minimo (px dal bordo sinistro della barra)
 const TRACK_SPAN = TRACK_WIDTH - 2 * TRACK_X0; // corsa della maniglia
-const TOPS = [220, 377, 535, 688];
+const TOPS = [135, 293, 451, 609];
 const slidersEl = document.getElementById('sliders');
 const els = {};
 
@@ -154,7 +153,7 @@ ORDER.forEach((key, i) => {
 function placeHandle(key) {
   els[key].handle.style.left = (TRACK_LEFT + TRACK_X0 + TRACK_SPAN * steps[key] / MAX_LEVEL) + 'px';
   els[key].hit.setAttribute('aria-valuenow', steps[key]);
-  els[key].hit.setAttribute('aria-valuetext', CATEGORIES[key].scenarios[scenarioIndex(key)].title);
+  els[key].hit.setAttribute('aria-valuetext', String(Math.round(steps[key]) + 1));
 }
 
 function interact(key, step, animate = false) {
@@ -166,7 +165,6 @@ function interact(key, step, animate = false) {
   glide[key] = animate;
   placeHandle(key);
   updateConfirm();
-  updateDetail();
   if (changed && stateFrame === undefined) stateFrame = requestAnimationFrame(sendState);
 }
 
@@ -183,110 +181,47 @@ confirmBtn.addEventListener('click', () => {
   show(8);
 });
 
-// ── Dettaglio: testi ─────────────────────────────────────────────────────────
-const detail = document.getElementById('detail');
-const dTitle = document.getElementById('detail-title');
-const dList = document.getElementById('detail-list');
-let lastText = '';
-function scenarioIndex(key) {
-  return Math.round(steps[key]);
-}
-function updateDetail() {
-  if (!active) { detail.classList.add('hidden'); lastText = ''; return; }
-  detail.classList.remove('hidden');
-  const idx = scenarioIndex(active);
-  const key = active + ':' + idx;
-  if (key === lastText) return;
-  lastText = key;
-  const sc = CATEGORIES[active].scenarios[idx];
-  dTitle.textContent = sc.title;
-  dList.innerHTML = sc.bullets.map((b) => `<li>${b}</li>`).join('');
-}
-
-// ── Mini-mappa: solo l'ultimo ambito toccato ─────────────────────────────────
-const mmCanvas = document.getElementById('minimap');
-const renderer = new THREE.WebGLRenderer({ canvas: mmCanvas, antialias: true });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2) * 1.5);
-renderer.setSize(423, 353, false);
-const scene = new THREE.Scene();
-const MM_ASPECT = 423 / 353;
-const cam = new THREE.OrthographicCamera(0, 1, 0, 1, -1, 1); // spazio uv della tavola (y verso il basso)
-const view = { cx: 0.5, cy: 0.5, w: 1 };
-let uniforms = null;
-const goal = new THREE.Vector4();
-
-function applyView() {
-  const h = view.w / MM_ASPECT;
-  cam.left = view.cx - view.w / 2; cam.right = view.cx + view.w / 2;
-  cam.top = view.cy - h / 2; cam.bottom = view.cy + h / 2; // top < bottom: y verso il basso
-  cam.updateProjectionMatrix();
-}
-
-const glideGoal = new THREE.Vector4();
-const goalShow = new THREE.Vector4();
-let comunita = null, lavoro = null, flora = null;
+// Il motore dello sfondo usa le proprie coordinate e non dipende dal modello.
+const renderEffects = createStudioRenderer(
+  document.getElementById('panel-effects'), 590, 855, Math.min(window.devicePixelRatio || 1, 2),
+);
 let renderResult;
 const resultLoading = document.getElementById('result-loading');
 
-// modello ed effetti vengono preparati in parallelo (js/lavoro.js): i bottoni rispondono subito
-loadPaths().then(async (tdata) => {
-  const { fx, meshes } = await preparaEffetti({ N: 1024, meshes: true });
-  const tex = makeEffectTextures(fx, renderer);
-  uniforms = effectUniforms(tex, fx.origin, -1, fx.town);
-  scene.add(createMapLayer(uniforms, tex.basemap));
-  const dots = { plane: 'xy', scale: 1, lift: 0.01 };
-  comunita = createComunitaMesh(tdata.paths, fx.comunita, dots);
-  lavoro = createJobsMesh(fx.lavoro, dots);
-  flora = createFloraMesh(fx.flora, dots);
-  scene.add(comunita, lavoro, flora, createEmissionsLayer(uniforms));
-  cam.position.z = 0.5;
-  applyView();
-  try {
-    renderResult = createResultMap(document.getElementById('result-model'), tex, fx, meshes, tdata.paths);
-    renderResult(0, steps); // prepara geometrie, texture e shader mentre il pannello è aperto
+Promise.all([loadPaths(), preparaEffetti({ N: 1024, meshes: true })])
+  .then(([{ paths }, { fx, meshes }]) => {
+    renderResult = createResultMap(document.getElementById('result-model'), makeEffectTextures(fx), fx, meshes, paths);
+    renderResult(0, steps);
     resultLoading.hidden = true;
-  } catch (error) {
+  })
+  .catch((error) => {
     console.error(error);
-    renderResult = undefined;
     resultLoading.textContent = 'Modello 3D non disponibile.';
-  }
-  loop();
-}).catch((err) => {
-  console.error(err);
-  resultLoading.textContent = 'Modello 3D non disponibile.';
-});
+  });
 
 const clock = new THREE.Clock();
 let lastActive = null;
+let reveal = 0;
+let renderedAt = -Infinity;
 function loop() {
   const dt = Math.min(clock.getDelta(), 0.1);
-  if (current === 8) {
-    renderResult?.(dt, steps);
-    requestAnimationFrame(loop);
-    return;
+  if (current === 8) renderResult?.(dt, steps);
+  if (current === 5 && clock.elapsedTime - renderedAt >= 1 / 30) {
+    if (active !== lastActive) {
+      lastActive = active;
+      reveal = 0;
+    }
+    const elapsed = Math.min(0.1, clock.elapsedTime - renderedAt);
+    reveal = Math.min(1, reveal + elapsed / 1.8);
+    renderEffects(active, steps[active] ?? 0, reveal, clock.elapsedTime);
+    renderedAt = clock.elapsedTime;
   }
-  const u = uniforms;
-  // la mini-mappa mostra solo l'ambito con cui si sta interagendo (il modello 3D mostra tutti quelli toccati)
-  const focus = active;
-  CAT_KEYS.forEach((key, i) => {
-    goal.setComponent(i, steps[key]);
-    glideGoal.setComponent(i, glide[key] ? 1 : 0);
-    goalShow.setComponent(i, key === focus ? 1 : 0);
-  });
-  if (focus && focus !== lastActive) {
-    Object.assign(view, MINIMAP_VIEW[focus]);
-    applyView();
-  }
-  lastActive = focus;
-  advance(u.uStep.value, goal, u.uShow.value, goalShow, dt, glideGoal);
-  u.uTime.value = clock.elapsedTime;
-  if (comunita) {
-    comunita.userData.update(dt, u.uStep.value.y, u.uShow.value.y);
-    lavoro.userData.update(dt, u.uStep.value.y, u.uShow.value.y);
-    flora.userData.update(dt, u.uStep.value.w, u.uShow.value.w);
-  }
-  renderer.render(scene, cam);
   requestAnimationFrame(loop);
 }
+loop();
 
+if (location.hash === '#parametri') {
+  show(5);
+  bumpIdle();
+}
 sendState();

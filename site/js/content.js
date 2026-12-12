@@ -68,14 +68,6 @@ export const CATEGORIES = {
   },
 };
 
-// Inquadratura della mini-mappa per ciascun ambito (coordinate 0–1 sulla tavola)
-export const MINIMAP_VIEW = {
-  salute:   { cx: 0.47, cy: 0.40, w: 0.95 },
-  economia: { cx: 0.55, cy: 0.55, w: 0.90 },
-  energia:  { cx: 0.52, cy: 0.52, w: 0.96 },
-  ambiente: { cx: 0.62, cy: 0.42, w: 0.76 },
-};
-
 export const SETTINGS = {
   maxLevel: 3,           // estremo superiore dello slider
 };
