@@ -351,7 +351,7 @@ function finish(N, layers, aux1, aux2) {
   const atlas = makeCanvas(2 * N);
   const x = atlas.getContext('2d', { willReadFrequently: true });
   layers.forEach((L, i) => { if (L) x.drawImage(L.canvas, (i % 2) * N, Math.floor(i / 2) * N); });
-  return { atlas: pixels(atlas), aux1: pack(N, aux1), aux2: pack(N, aux2), N, layers: layers.map((L) => (L ? L.canvas : null)) };
+  return { atlas: pixels(atlas), aux1: pack(N, aux1), aux2: pack(N, aux2), N };
 }
 
 // ── Glifi ───────────────────────────────────────────────────────────────────────
@@ -812,19 +812,6 @@ export function buildEffects(m, N = 2048) {
 
   out.basemap = pixels(drawBasemap(F, N));
   return out;
-}
-
-// Sovrappone alcuni livelli (es. per gli sfondi delle schermate iniziali): list = [[ambito, livello], ...]
-export function composite(fx, list) {
-  const N = fx.N, c = makeCanvas(N), x = c.getContext('2d', { willReadFrequently: true });
-  list.forEach(([k, i]) => { const L = fx[k].layers[i]; if (L) x.drawImage(L, 0, 0); });
-  return pixels(c);
-}
-
-// Toglie i riferimenti ai disegni intermedi (non servono più dopo composite)
-export function strip(fx) {
-  ['salute', 'economia', 'energia', 'ambiente'].forEach((k) => { delete fx[k].layers; });
-  return fx;
 }
 
 // Tracciati indicativi ricavati dalla reference, in coordinate normalizzate.

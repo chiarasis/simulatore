@@ -1,3 +1,4 @@
+import { createProjectionVideos } from './video-proiezioni.js';
 import { calibrateProjector } from './calibrazione.js';
 import { CATEGORIES, ORDER } from './content.js';
 import * as THREE from 'three';
@@ -106,6 +107,10 @@ let mapState = {};
 let selectedFilter = null;
 const filterButtons = new Map();
 const splitButton = document.getElementById('split-effects');
+const showProjectionVideos = projection
+  ? createProjectionVideos(document.getElementById('projection-videos'), document.getElementById('projection-audio')) : null;
+let projectionReady = false;
+let projectionVideoLevel;
 
 function applyState(msg) {
   mapState = msg;
@@ -120,6 +125,8 @@ function applyState(msg) {
     const level = Math.max(0, Math.min(3, Math.round(Number(msg.steps?.[projection.category]) || 0)));
     document.getElementById('effect-description').textContent =
       CATEGORIES[projection.category].scenarios[level].bullets[projection.bullet];
+    projectionVideoLevel = level + 1;
+    if (projectionReady) showProjectionVideos(projection.category, projectionVideoLevel);
   }
   CAT_KEYS.forEach((k, i) => {
     target.setComponent(i, Math.max(0, Math.min(3, +(msg.steps && msg.steps[k]) || 0)));
@@ -242,7 +249,11 @@ loadPaths().then(async (tdata) => {
   }
   progress(1);
   pct.textContent = '100%';
-  setTimeout(() => loader.classList.add('done'), 150);
+  setTimeout(() => {
+    loader.classList.add('done');
+    projectionReady = true;
+    if (projection) showProjectionVideos(projection.category, projectionVideoLevel);
+  }, 150);
 }).catch((err) => {
   console.error(err);
   pct.textContent = '— errore di caricamento (apri il sito tramite server.js)';
