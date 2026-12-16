@@ -211,7 +211,7 @@ const RENDER_ORDER_IDS = [
   'posti-di-lavoro', 'flora-fauna', 'pressione-rete', 'tralicci', 'comunita'
 ];
 
-const state = { variation: 42, categoryScales: { salute: 1.36, economia: 1.36, energia: 1.36, ambiente: 1.36 } };
+const state = { variation: 42, categoryScales: { salute: 1.62, economia: 1.36, energia: 1.36, ambiente: 1.36 } };
 
 function createRNG(seed) {
   let a = seed >>> 0;
@@ -1612,7 +1612,7 @@ export function createStudioRenderer(canvas, width, height, pixelRatio = 1) {
     // Per Ambiente le parcelle e i tracciati sono stabili. Lo slider ne regola
     // comparsa e contaminazione senza ricalcolare i tracciati durante il trascinamento.
     const environment = category === 'ambiente';
-    const geometryIntensity = environment ? 200 : intensity;
+    const geometryIntensity = environment ? 200 : 64 + intensity * 0.68;
     if (category !== previousCategory || geometryIntensity !== previousIntensity) {
       layers = RENDER_ORDER_IDS.flatMap((id, index) => {
         const config = EFFECTS_CONFIG.find((entry) => entry.id === id && entry.category === category);
@@ -1650,7 +1650,7 @@ export function createStudioRenderer(canvas, width, height, pixelRatio = 1) {
     }
 
     const amount = intensity / 200;
-    const visibility = environment ? progress * amount : progress;
+    const visibility = environment ? progress * (0.32 + amount * 0.68) : progress;
     ctx.clearRect(0, 0, width, height);
     for (const { effect, items, lines } of layers) {
       const { x, y, scale = 1, angle = 0, anchorX = 0, anchorY = 0 } = PANEL_LAYOUT[effect.id];

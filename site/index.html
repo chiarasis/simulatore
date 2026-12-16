@@ -49,17 +49,18 @@
   .effect-projection .actions { display: none; }
   .effect-projection #loader .t { color: #fff; }
   .effect-projection .hint { display: none; }
-  #projection-videos { position: fixed; inset: 0; pointer-events: none; }
+  #projection-videos { position: fixed; inset: 0; z-index: 2; pointer-events: none; }
   #projection-audio { position: fixed; right: 20px; bottom: 20px; z-index: 4; padding: 6px 10px;
     border: 1px solid #fff; background: #000; color: #fff; font: inherit; cursor: pointer; }
-  .projection-video { position: absolute; box-sizing: border-box; width: min(28vw, 520px, calc(32vh * var(--video-ratio, 1)));
+  .projection-video { position: absolute; box-sizing: border-box; width: min(31vw, 575px, calc(35vh * var(--video-ratio, 1)));
     border: 3px solid #FF3319; overflow: hidden; visibility: hidden; }
   .projection-video.playing { visibility: visible;
     animation: projection-video-open 230ms cubic-bezier(.16, 1, .3, 1) both; }
-  .projection-video[data-slot="1"] { left: 7%; top: 11%; }
-  .projection-video[data-slot="2"] { left: 35%; top: 32%; }
-  .projection-video[data-slot="3"] { right: 6%; top: 10%; }
-  .projection-video video { display: block; width: 100%; height: auto; }
+  .projection-video[data-slot="1"] { left: 4%; top: 7%; }
+  .projection-video[data-slot="2"] { left: 30%; top: 45%; }
+  .projection-video[data-slot="3"] { right: 4%; top: 6%; }
+  .projection-video[data-slot="4"] { right: 4%; top: 57%; }
+  .projection-video :is(video, img) { display: block; width: 100%; height: auto; }
   @keyframes projection-video-open {
     from { opacity: 0; clip-path: inset(49% 0); }
     8% { opacity: 1; }
@@ -69,7 +70,7 @@
     .projection-video.playing { animation-duration: 1ms; }
   }
   .effect-caption { display: none; }
-  .effect-projection .effect-caption { display: block; position: fixed; left: 5vw; bottom: 6vh;
+  .effect-projection .effect-caption { display: block; position: fixed; z-index: 3; left: 5vw; bottom: 6vh;
     max-width: 90vw; color: #fff; pointer-events: none; }
   .effect-caption p { margin: 0; font-size: clamp(19px, 3.2vw, 48px); line-height: 1.34; }
   .effect-caption span { padding: .08em .25em; background: var(--red); color: #fff;

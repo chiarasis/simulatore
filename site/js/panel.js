@@ -207,13 +207,15 @@ function loop() {
   const dt = Math.min(clock.getDelta(), 0.1);
   if (current === 8) renderResult?.(dt, steps);
   if (current === 5 && clock.elapsedTime - renderedAt >= 1 / 30) {
-    if (active !== lastActive) {
-      lastActive = active;
-      reveal = 0;
+    const category = active ?? ORDER[0];
+    const level = steps[category];
+    if (category !== lastActive) {
+      lastActive = category;
+      reveal = level === 0 ? 1 : 0;
     }
     const elapsed = Math.min(0.1, clock.elapsedTime - renderedAt);
     reveal = Math.min(1, reveal + elapsed / 1.8);
-    renderEffects(active, steps[active] ?? 0, reveal, clock.elapsedTime);
+    renderEffects(category, level, level === 0 ? 1 : reveal, clock.elapsedTime);
     renderedAt = clock.elapsedTime;
   }
   requestAnimationFrame(loop);
