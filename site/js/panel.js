@@ -183,7 +183,7 @@ confirmBtn.addEventListener('click', () => {
 
 // Il motore dello sfondo usa le proprie coordinate e non dipende dal modello.
 const renderEffects = createStudioRenderer(
-  document.getElementById('panel-effects'), 590, 855, Math.min(window.devicePixelRatio || 1, 2),
+  document.getElementById('panel-effects'), 1230, 855, Math.min(window.devicePixelRatio || 1, 2),
 );
 let renderResult;
 const resultLoading = document.getElementById('result-loading');

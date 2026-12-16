@@ -211,7 +211,7 @@ const RENDER_ORDER_IDS = [
   'posti-di-lavoro', 'flora-fauna', 'pressione-rete', 'tralicci', 'comunita'
 ];
 
-const state = { variation: 42, categoryScales: { salute: 1.24, economia: 1.24, energia: 1.24, ambiente: 1.24 } };
+const state = { variation: 42, categoryScales: { salute: 1.36, economia: 1.36, energia: 1.36, ambiente: 1.36 } };
 
 function createRNG(seed) {
   let a = seed >>> 0;
@@ -819,7 +819,7 @@ function generateEffectLayer(effect, W, H, effectIndex) {
   }
   else if (logic === 'water-traces') {
     // I corsi d'acqua attraversano il foglio e proseguono oltre i bordi.
-    const courses = makeRiverCourses(effect.rivers ?? 2, (effect.meander ?? 50) / 100,
+    const courses = effect.courses ?? makeRiverCourses(effect.rivers ?? 2, (effect.meander ?? 50) / 100,
       createRNG(subSeed ^ Math.imul((effect.courseSeed ?? 0) + 1, 2654435761)));
     const pitch = baseUnit * 0.42;
     const width = Math.max(minDim * (.007 + .012 * ((effect.riverWidth ?? 50) / 50) ** 1.6), pitch * 1.2);
@@ -1215,8 +1215,6 @@ function createAquiferRibbon(upper, lower, pitch, W, H) {
     return nearest;
   }
   const reachAt = (x, y) => clamp((distances[nearestCenter(x, y)] - first) / (last - first), 0, 1);
-  // Posizione lungo tutto il percorso (0–1): serve a far scorrere l'acqua senza maschera.
-  const alongAt = (x, y) => distances[nearestCenter(x, y)] / distances.at(-1);
   const block = pitch * 5.1;
   const strips = [];
   const edges = points.map((point, i) => [point, points[(i + 1) % points.length]]);
@@ -1241,7 +1239,7 @@ function createAquiferRibbon(upper, lower, pitch, W, H) {
         const width = Math.min(brickX + brickWidth, to + outRight) - x;
         if (width < pitch * .6) continue;
         strips.push({
-          reach: reachAt(x + width / 2, y + height / 2), along: alongAt(x + width / 2, y + height / 2), x, y, width, height,
+          reach: reachAt(x + width / 2, y + height / 2), x, y, width, height,
           d: `M${f(x)} ${f(y)}H${f(x + width)}V${f(y + height)}H${f(x)}Z`
         });
       }
@@ -1370,19 +1368,11 @@ function aquiferColor(reach, contamination) {
   return AQUIFER_COLORS[Math.round(dirt * AQUIFER_COLOR_STEPS)];
 }
 
-function aquiferFlow(item, progress) {
-  const delay = item.order * .38;
-  return clamp((progress - delay) / (1 - delay), 0, 1);
-}
-
-function drawAquiferSimulator(ctx, item, progress, contamination) {
-  const flow = aquiferFlow(item, progress);
-  if (!flow) return;
+function drawAquiferSimulator(ctx, item, contamination) {
   ctx.save();
   ctx.translate(item.x, item.y);
   if (item.rot) ctx.rotate(item.rot);
   for (const strip of item.ribbon.strips) {
-    if (strip.along > flow) continue;
     ctx.fillStyle = aquiferColor(strip.reach, contamination);
     ctx.fillRect(strip.x, strip.y, strip.width, strip.height);
   }
@@ -1408,6 +1398,7 @@ function drawShapeCanvas(ctx, item, anim) {
     for (const stroke of motif) {
       const strokeWidth = getMotifStrokeWidth(item, stroke);
       if (strokeWidth) {
+        if (item.shape === 'house-outline') ctx.fill(stroke.path);
         ctx.lineWidth = strokeWidth;
         ctx.stroke(stroke.path);
       } else {
@@ -1579,6 +1570,33 @@ function getConnectorPaint(ctx, line, anim, time, simulatorMotion) {
   return gradient;
 }
 
+// Posizioni sulla tavola 1230 × 855, dalle composizioni di riferimento.
+const PANEL_LAYOUT = {
+  calore: { x: 730, y: 48, scale: 1.12 },
+  rumore: { x: 1010, y: 485, anchorX: 650, anchorY: 620, angle: 0.67, scale: 0.90 },
+  emissioni: { x: 705, y: 20, scale: 1.06 },
+  'valore-immobiliare': { x: 230, y: -70, scale: 1.48 },
+  'posti-di-lavoro': { x: 340, y: -485, scale: 1.16 },
+  comunita: { x: 470, y: 120, scale: 1.24 },
+  'consumo-suolo': { x: 0, y: 0 },
+  'flora-fauna': { x: 465, y: 0, scale: 1.12 },
+  falda: { x: 480, y: 0 },
+  tralicci: { x: 285, y: -18, scale: 0.80 },
+  'pressione-rete': { x: 460, y: -135, scale: 1.34 },
+};
+
+const FIELD_POSITIONS = [
+  [1035, 6], [1127, 40], [1185, 179], [1058, 145], [1215, 267],
+  [1020, 306], [1154, 334], [1255, 390], [1137, 463], [774, 562],
+  [882, 590], [1020, 544], [1138, 589], [1210, 676], [830, 675],
+  [982, 695], [932, 808], [1069, 795], [1181, 836],
+];
+
+const PANEL_AQUIFER = [[
+  [0.105, -0.10], [0.22, 0.025], [0.37, 0.18], [0.54, 0.28],
+  [0.72, 0.36], [0.82, 0.48], [0.96, 0.62], [1.18, 0.80],
+]];
+
 // Adattatore per il pannello: stessa composizione dello studio, senza i suoi controlli.
 export function createStudioRenderer(canvas, width, height, pixelRatio = 1) {
   canvas.width = Math.round(width * pixelRatio);
@@ -1587,13 +1605,7 @@ export function createStudioRenderer(canvas, width, height, pixelRatio = 1) {
   ctx.setTransform(canvas.width / width, 0, 0, canvas.height / height, 0, 0);
   let layers = [];
   let previousCategory, previousIntensity;
-  const rightShift = width * 0.025;
-
-  // Dirada la composizione per posizione, senza modificare colore o opacità dei segni.
-  function keepGeometry(x, y, seed) {
-    const density = smoothMotion(((x + rightShift) / width - 0.04) / 0.43);
-    return hash2D(Math.round(x * 8), Math.round(y * 8), seed) < density;
-  }
+  const sourceWidth = 680;
 
   return (category, level, progress, time) => {
     const intensity = Math.round(clamp(level / 3, 0, 1) * 200);
@@ -1605,12 +1617,20 @@ export function createStudioRenderer(canvas, width, height, pixelRatio = 1) {
       layers = RENDER_ORDER_IDS.flatMap((id, index) => {
         const config = EFFECTS_CONFIG.find((entry) => entry.id === id && entry.category === category);
         if (!config) return [];
-        const effect = { ...config, active: true, logic: config.defaultLogic, intensity: geometryIntensity };
+        let layerIntensity = geometryIntensity;
+        if (id === 'posti-di-lavoro') layerIntensity = 200 - 122 * intensity / 200;
+        if (id === 'rumore') layerIntensity *= 0.74;
+        const effect = { ...config, active: true, logic: config.defaultLogic, intensity: layerIntensity };
         if (effect.brownfield !== undefined) effect.brownfield = 0;
-        if (effect.contamination !== undefined) effect.contamination = intensity / 2;
-        const layer = generateEffectLayer(effect, width, height, index);
+        if (id === 'falda') effect.courses = PANEL_AQUIFER;
+        const layer = generateEffectLayer(effect, sourceWidth, height, index);
+        if (id === 'consumo-suolo') {
+          layer.items.forEach((item, i) => {
+            if (FIELD_POSITIONS[i]) [item.x, item.y] = FIELD_POSITIONS[i];
+          });
+        }
         const delays = createRNG(hash2D(index, 738, state.variation) * 0x100000000);
-        const cloudScale = 15 / Math.min(width, height);
+        const cloudScale = 15 / Math.min(sourceWidth, height);
         for (const item of layer.items) {
           item.glitchDelay = delays();
           if (id === 'emissioni') {
@@ -1619,12 +1639,11 @@ export function createStudioRenderer(canvas, width, height, pixelRatio = 1) {
           }
         }
         for (const line of layer.lines) line.glitchDelay = delays();
-        return [{
-          effect,
-          items: layer.items.filter(({ x, y }) => keepGeometry(x, y, index)),
-          lines: layer.lines.filter(({ x1, y1, x2, y2 }) =>
-            keepGeometry((x1 + x2) / 2, (y1 + y2) / 2, index)),
-        }];
+        const items = id === 'emissioni' ? layer.items.filter(({ x, y }) => {
+          const screenX = PANEL_LAYOUT.emissioni.x + x * PANEL_LAYOUT.emissioni.scale;
+          return hash2D(Math.round(x * 8), Math.round(y * 8), index) < smoothMotion((screenX - 435) / 310);
+        }) : layer.items;
+        return [{ effect, items, lines: layer.lines }];
       });
       previousCategory = category;
       previousIntensity = geometryIntensity;
@@ -1633,9 +1652,13 @@ export function createStudioRenderer(canvas, width, height, pixelRatio = 1) {
     const amount = intensity / 200;
     const visibility = environment ? progress * amount : progress;
     ctx.clearRect(0, 0, width, height);
-    ctx.save();
-    ctx.translate(rightShift, 0);
     for (const { effect, items, lines } of layers) {
+      const { x, y, scale = 1, angle = 0, anchorX = 0, anchorY = 0 } = PANEL_LAYOUT[effect.id];
+      ctx.save();
+      ctx.translate(x, y);
+      if (angle) ctx.rotate(angle);
+      ctx.scale(scale, scale);
+      if (anchorX || anchorY) ctx.translate(-anchorX, -anchorY);
       for (const line of lines) {
         if (line.hatch) {
           drawNoiseHatch(ctx, line, progress);
@@ -1654,16 +1677,19 @@ export function createStudioRenderer(canvas, width, height, pixelRatio = 1) {
         ctx.stroke();
         ctx.restore();
       }
-      for (const item of items) {
-        if (item.ribbon) drawAquiferSimulator(ctx, item, visibility, environment ? amount * 100 : effect.contamination);
+      const flora = effect.id === 'flora-fauna';
+      const visibleCount = flora ? Math.round(items.length * (0.50 - amount * 0.34)) : items.length;
+      for (let i = 0; i < visibleCount; i++) {
+        const item = items[i];
+        if (item.ribbon) drawAquiferSimulator(ctx, item, amount * 67);
         else {
           if (effect.id === 'consumo-suolo') {
-            item.color = item.rank < amount ? STUDIO_EFFECT_COLORS.brownfield : effect.color;
+            item.color = item.rank < amount * 0.68 ? STUDIO_EFFECT_COLORS.brownfield : effect.color;
           }
-          drawShapeCanvas(ctx, item, simulatorItemAnim(item, visibility, effect, time));
+          drawShapeCanvas(ctx, item, simulatorItemAnim(item, flora ? progress : visibility, effect, time));
         }
       }
+      ctx.restore();
     }
-    ctx.restore();
   };
 }
