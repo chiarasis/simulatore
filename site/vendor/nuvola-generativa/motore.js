@@ -1045,8 +1045,8 @@ function generateEffectLayer(effect, W, H, effectIndex) {
           density = Math.max(density, source.weight / (1 + distance ** 2.4));
         }
         const chance = hash2D(col, row, subSeed + 37);
-        const weight = density ** 1.18 * (0.41 + intensity * 0.82);
-        if (chance >= Math.min(0.48, weight * 1.08)) continue;
+        const weight = density ** 1.18 * (0.52 + intensity * 0.98);
+        if (chance >= Math.min(0.56, weight * 1.08)) continue;
         const grain = fbm2D(nx * 26, ny * 30, subSeed);
         if (chance >= weight * (0.15 + 0.93 * grain ** 1.25)) continue;
         const item = {
@@ -1072,8 +1072,8 @@ function generateEffectLayer(effect, W, H, effectIndex) {
       x: clamp(focal.x, inset / W, 1 - inset / W),
       y: clamp(focal.y, inset / H, 1 - inset / H)
     };
-    const extent = minDim * .60;
-    return { items: makeHeatPattern(effect, W, H, origin, baseUnit * 1.18, extent, subSeed, rng), lines };
+    const extent = minDim * .65;
+    return { items: makeHeatPattern(effect, W, H, origin, baseUnit * 1.10, extent, subSeed, rng), lines };
   }
   else if (logic === 'diagonal-bands') {
     const focal = focalPoint(.10);
@@ -1082,7 +1082,7 @@ function generateEffectLayer(effect, W, H, effectIndex) {
       x: clamp(focal.x, inset / W, 1 - inset / W),
       y: clamp(focal.y, inset / H, 1 - inset / H)
     };
-    return { items, lines: makeNoiseHatch(effect, W, H, origin, Math.max(2.5, baseUnit * .62), minDim * .60, subSeed, rng) };
+    return { items, lines: makeNoiseHatch(effect, W, H, origin, Math.max(2.5, baseUnit * .54), minDim * .66, subSeed, rng) };
   }
 
   if (effect.maxDots) {
@@ -1285,7 +1285,7 @@ function emissionVisibility(item, level, time) {
   // Il retino resta fermo mentre due campi di densità si scambiano.
   const contrast = Math.hypot(blend, 1 - blend);
   const density = 0.5 + (cloudAt(frame) * (1 - blend) + cloudAt(frame + 1) * blend - 0.5) / contrast;
-  const threshold = 0.61 + 0.07 * (1 - level / 3);
+  const threshold = 0.51 + 0.07 * (1 - level / 3);
   const coverage = 0.9 * smoothMotion((density - threshold + 0.02) / 0.04);
   const tick = Math.floor(time * 0.5 + item.glitchDelay * 9);
   const keep = hash2D(Math.floor(item.glitchDelay * 65536), tick, seed);
@@ -1311,7 +1311,8 @@ function simulatorItemAnim(item, progress, effect, time) {
     case 'emissioni': {
       // La timeline accende o spegne ogni quadratino; la nube mantiene il suo movimento.
       const enabled = progress > 0 && (progress >= 1 || item.glitchDelay < progress);
-      anim.alpha = enabled ? .72 * emissionVisibility(item, effectLevel(effect.intensity), time) : 0;
+      const animated = enabled ? .72 * emissionVisibility(item, effectLevel(effect.intensity), time) : 0;
+      anim.alpha = Math.max(animated, item.persistent ? .64 : 0);
       break;
     }
     case 'comunita': {
@@ -1572,26 +1573,26 @@ function getConnectorPaint(ctx, line, anim, time, simulatorMotion) {
 
 // Posizioni sulla tavola 1230 × 855, dalle composizioni di riferimento.
 const PANEL_LAYOUT = {
-  calore: { x: 730, y: 48, scale: 1.12 },
-  rumore: { x: 1010, y: 485, anchorX: 650, anchorY: 620, angle: 0.67, scale: 0.90 },
-  emissioni: { x: 650, y: 20, scale: 1.06 },
-  'valore-immobiliare': { x: 230, y: -70, scale: 1.48 },
-  'posti-di-lavoro': { x: 480, y: -490, scale: 1.00 },
+  calore: { x: 435, y: 40, scale: 1.20, flip: true },
+  rumore: { x: 1070, y: 628, anchorX: 650, anchorY: 620, angle: 0.88, scale: 0.93 },
+  emissioni: { x: 875, y: -160, scale: 1.06 },
+  'valore-immobiliare': { x: 460, y: -20, scale: 0.86, flip: true },
+  'posti-di-lavoro': { x: -158, y: -370, scale: 0.82 },
   comunita: { x: 470, y: 120, scale: 1.24 },
   'consumo-suolo': { x: 0, y: 0 },
   'flora-fauna': { x: 465, y: 0, scale: 1.12 },
   falda: { x: 480, y: 0 },
-  tralicci: { x: 285, y: -18, scale: 0.80 },
+  tralicci: { x: 100, y: -18, scale: 0.57 },
   'pressione-rete': { x: 460, y: -135, scale: 1.34 },
 };
 
 const FIELD_POSITIONS = [
-  [1035, 6], [1127, 40], [1185, 179], [1058, 145], [1215, 267],
-  [1020, 306], [1154, 334], [1255, 390], [1137, 463], [774, 562],
+  [45, 6], [153, 40], [98, 179], [230, 145], [1215, 267],
+  [1020, 306], [1154, 334], [1255, 390], [140, 463], [90, 562],
   [882, 590], [1020, 544], [1138, 589], [1210, 676], [830, 675],
   [982, 695], [932, 808], [1069, 795], [1181, 836],
-  [925, 93], [1169, 105], [936, 217], [1095, 245], [1000, 407],
-  [1209, 417], [851, 479], [705, 651], [766, 786], [1190, 753],
+  [12, 93], [1169, 105], [195, 217], [1095, 245], [1000, 407],
+  [1209, 417], [230, 479], [35, 651], [140, 786], [1190, 753],
 ];
 
 const PANEL_AQUIFER = [[
@@ -1621,7 +1622,7 @@ export function createStudioRenderer(canvas, width, height, pixelRatio = 1) {
         if (!config) return [];
         let layerIntensity = geometryIntensity;
         if (id === 'posti-di-lavoro') layerIntensity = 200 - 122 * intensity / 200;
-        if (id === 'rumore') layerIntensity *= 0.74;
+        if (id === 'emissioni') layerIntensity = 100 + intensity * 0.50;
         const effect = { ...config, active: true, logic: config.defaultLogic, intensity: layerIntensity };
         if (effect.brownfield !== undefined) effect.brownfield = 0;
         if (id === 'falda') effect.courses = PANEL_AQUIFER;
@@ -1645,13 +1646,25 @@ export function createStudioRenderer(canvas, width, height, pixelRatio = 1) {
         for (const line of layer.lines) line.glitchDelay = delays();
         const items = id === 'emissioni' ? layer.items.filter(({ x, y }) => {
           const screenX = PANEL_LAYOUT.emissioni.x + x * PANEL_LAYOUT.emissioni.scale;
-          return hash2D(Math.round(x * 8), Math.round(y * 8), index) < smoothMotion((screenX - 365) / 290);
+          return hash2D(Math.round(x * 8), Math.round(y * 8), index) < smoothMotion((screenX - 555) / 270);
         }) : layer.items;
+        if (id === 'emissioni') {
+          const { x, y, scale } = PANEL_LAYOUT.emissioni;
+          const onScreen = items.filter((item) => {
+            const screenX = x + item.x * scale;
+            const screenY = y + item.y * scale;
+            return screenX >= 670 && screenX <= width - 18 && screenY >= 30 && screenY <= height - 20;
+          });
+          onScreen.sort((a, b) => a.glitchDelay - b.glitchDelay);
+          for (const item of onScreen.slice(0, 44)) item.persistent = true;
+        }
         const primary = { effect, items, lines: layer.lines, layout: PANEL_LAYOUT[id] };
-        if (id !== 'tralicci') return [primary];
+        const secondaryLayout = id === 'tralicci' ? { x: 800, y: 474, scale: 0.53, angle: -0.28 }
+          : id === 'valore-immobiliare' ? { x: 796, y: -40, scale: 0.88 } : null;
+        if (!secondaryLayout) return [primary];
         const extra = generateEffectLayer(effect, sourceWidth, height, index + RENDER_ORDER_IDS.length);
         for (const item of [...extra.items, ...extra.lines]) item.glitchDelay = delays();
-        return [primary, { effect, ...extra, layout: { x: 800, y: 474, scale: 0.53, angle: -0.28 } }];
+        return [primary, { effect, ...extra, layout: secondaryLayout }];
       });
       previousCategory = category;
       previousIntensity = geometryIntensity;
@@ -1661,11 +1674,11 @@ export function createStudioRenderer(canvas, width, height, pixelRatio = 1) {
     const visibility = environment ? progress * (0.32 + amount * 0.68) : progress;
     ctx.clearRect(0, 0, width, height);
     for (const { effect, items, lines, layout } of layers) {
-      const { x, y, scale = 1, angle = 0, anchorX = 0, anchorY = 0 } = layout;
+      const { x, y, scale = 1, flip = false, angle = 0, anchorX = 0, anchorY = 0 } = layout;
       ctx.save();
       ctx.translate(x, y);
       if (angle) ctx.rotate(angle);
-      ctx.scale(scale, scale);
+      ctx.scale(flip ? -scale : scale, scale);
       if (anchorX || anchorY) ctx.translate(-anchorX, -anchorY);
       for (const line of lines) {
         if (line.hatch) {

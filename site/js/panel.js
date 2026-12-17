@@ -89,7 +89,7 @@ function bumpIdle() {
 
 // ── Slider continui ─────────────────────────────────────────────
 const TRACK_LEFT = 1;
-const TRACK_WIDTH = 551;
+const TRACK_WIDTH = 710;
 const TRACK_X0 = 6;     // centro della maniglia al minimo (px dal bordo sinistro della barra)
 const TRACK_SPAN = TRACK_WIDTH - 2 * TRACK_X0; // corsa della maniglia
 const TOPS = [135, 293, 451, 609];

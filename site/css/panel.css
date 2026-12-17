@@ -13,7 +13,7 @@ html, body { margin: 0; height: 100%; background: var(--paper); overflow: hidden
 .btn.start, .btn.confirm { clip-path: polygon(13px 0, calc(100% - 13px) 0, 100% 13px, 100% calc(100% - 13px),
   calc(100% - 13px) 100%, 13px 100%, 0 calc(100% - 13px), 0 13px); }
 .btn.start { position: absolute; left: 524px; top: 693px; width: 181px; height: 71px; font-size: 27px; }
-.btn.confirm { position: absolute; left: 970px; top: 714px; width: 202px; height: 71px;
+.btn.confirm { position: absolute; left: 970px; top: 744px; width: 202px; height: 71px;
   background: #c7c7c7; color: #fff; font-size: 29px; font-weight: 500; transition: background .3s; }
 .btn.confirm:not(:disabled) { background: var(--red); }
 .btn:disabled { cursor: default; }
@@ -22,16 +22,16 @@ html, body { margin: 0; height: 100%; background: var(--paper); overflow: hidden
 /* ── Pannello di controllo ───────────────────────────────────────── */
 .control { background: #efefef; }
 #panel-effects { position: absolute; top: 0; right: 0; width: 100%; height: 855px; pointer-events: none; }
-.control header { position: absolute; left: 110px; top: 43px; }
-.control header p { margin: 0; font-size: 23px; line-height: 1.07; font-weight: 400; }
+.control header { position: absolute; left: 260px; top: 43px; }
+.control header p { margin: 0; font-size: 24px; line-height: 1.07; font-weight: 400; }
 
-.cat { position: absolute; left: 110px; width: 650px; height: 132px; }
+.cat { position: absolute; left: 260px; width: 710px; height: 132px; }
 .cat .label { position: absolute; left: 3px; top: 0; padding: 3px 10px 4px; border: 3px solid var(--red);
   border-radius: 4px; color: var(--red); background: #efefef; font-size: 22px; line-height: 1; }
 .cat .question { position: absolute; left: 0; top: 43px; width: 100%; font-size: 32px;
   line-height: 1.05; letter-spacing: -.035em; font-weight: 400; }
-.cat .hit { position: absolute; left: -21px; width: 594px; top: 84px; height: 50px; cursor: pointer; touch-action: none; }
-.cat .track { position: absolute; left: 1px; top: 100px; width: 551px; height: 18px; background: #c6c6c6;
+.cat .hit { position: absolute; left: -21px; width: 753px; top: 84px; height: 50px; cursor: pointer; touch-action: none; }
+.cat .track { position: absolute; left: 1px; top: 100px; width: 710px; height: 18px; background: #c6c6c6;
   box-shadow: inset 0 0 5px #0003;
   clip-path: polygon(5px 0, calc(100% - 5px) 0, 100% 5px, 100% 13px,
     calc(100% - 5px) 100%, 5px 100%, 0 13px, 0 5px); }
