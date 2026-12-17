@@ -990,7 +990,7 @@ function generateEffectLayer(effect, W, H, effectIndex) {
   }
   else if (logic === 'settlements') {
     const areas = settlementAreas(W, H, false, effect.level > 1 ? subSeed : undefined);
-    const step = baseUnit * 1.60;
+    const step = baseUnit * 1.28;
     for (const [village, area] of areas.entries()) {
       const extent = Math.max(area.rx, area.ry) * 1.6;
       const cells = Math.ceil(extent / step);
@@ -1004,7 +1004,7 @@ function generateEffectLayer(effect, W, H, effectIndex) {
           if (distance > 1 || rng() > .98 - distance * .39) continue;
           const house = Math.floor(rng() * HOUSE_FOOTPRINTS.length);
           const rot = area.angle + (rng() < .22 ? Math.PI / 2 : 0);
-          if (hash2D(col + village * 101, row, subSeed) < .4 * strength) continue;
+          if (hash2D(col + village * 101, row, subSeed) < .30 * strength) continue;
           items.push({
             shape: effect.shape, house, x, y, w, h, size: Math.max(w, h), rot, color,
             order: (village + distance) / areas.length
@@ -1574,9 +1574,9 @@ function getConnectorPaint(ctx, line, anim, time, simulatorMotion) {
 const PANEL_LAYOUT = {
   calore: { x: 730, y: 48, scale: 1.12 },
   rumore: { x: 1010, y: 485, anchorX: 650, anchorY: 620, angle: 0.67, scale: 0.90 },
-  emissioni: { x: 705, y: 20, scale: 1.06 },
+  emissioni: { x: 650, y: 20, scale: 1.06 },
   'valore-immobiliare': { x: 230, y: -70, scale: 1.48 },
-  'posti-di-lavoro': { x: 340, y: -485, scale: 1.16 },
+  'posti-di-lavoro': { x: 480, y: -490, scale: 1.00 },
   comunita: { x: 470, y: 120, scale: 1.24 },
   'consumo-suolo': { x: 0, y: 0 },
   'flora-fauna': { x: 465, y: 0, scale: 1.12 },
@@ -1590,6 +1590,8 @@ const FIELD_POSITIONS = [
   [1020, 306], [1154, 334], [1255, 390], [1137, 463], [774, 562],
   [882, 590], [1020, 544], [1138, 589], [1210, 676], [830, 675],
   [982, 695], [932, 808], [1069, 795], [1181, 836],
+  [925, 93], [1169, 105], [936, 217], [1095, 245], [1000, 407],
+  [1209, 417], [851, 479], [705, 651], [766, 786], [1190, 753],
 ];
 
 const PANEL_AQUIFER = [[
@@ -1625,8 +1627,10 @@ export function createStudioRenderer(canvas, width, height, pixelRatio = 1) {
         if (id === 'falda') effect.courses = PANEL_AQUIFER;
         const layer = generateEffectLayer(effect, sourceWidth, height, index);
         if (id === 'consumo-suolo') {
-          layer.items.forEach((item, i) => {
-            if (FIELD_POSITIONS[i]) [item.x, item.y] = FIELD_POSITIONS[i];
+          const fields = layer.items.slice();
+          layer.items = FIELD_POSITIONS.map(([x, y], i) => {
+            const field = fields[i] ?? fields[(i * 7) % fields.length];
+            return { ...field, x, y, rank: hash2D(i, 17, index) };
           });
         }
         const delays = createRNG(hash2D(index, 738, state.variation) * 0x100000000);
@@ -1641,9 +1645,13 @@ export function createStudioRenderer(canvas, width, height, pixelRatio = 1) {
         for (const line of layer.lines) line.glitchDelay = delays();
         const items = id === 'emissioni' ? layer.items.filter(({ x, y }) => {
           const screenX = PANEL_LAYOUT.emissioni.x + x * PANEL_LAYOUT.emissioni.scale;
-          return hash2D(Math.round(x * 8), Math.round(y * 8), index) < smoothMotion((screenX - 435) / 310);
+          return hash2D(Math.round(x * 8), Math.round(y * 8), index) < smoothMotion((screenX - 365) / 290);
         }) : layer.items;
-        return [{ effect, items, lines: layer.lines }];
+        const primary = { effect, items, lines: layer.lines, layout: PANEL_LAYOUT[id] };
+        if (id !== 'tralicci') return [primary];
+        const extra = generateEffectLayer(effect, sourceWidth, height, index + RENDER_ORDER_IDS.length);
+        for (const item of [...extra.items, ...extra.lines]) item.glitchDelay = delays();
+        return [primary, { effect, ...extra, layout: { x: 800, y: 474, scale: 0.53, angle: -0.28 } }];
       });
       previousCategory = category;
       previousIntensity = geometryIntensity;
@@ -1652,8 +1660,8 @@ export function createStudioRenderer(canvas, width, height, pixelRatio = 1) {
     const amount = intensity / 200;
     const visibility = environment ? progress * (0.32 + amount * 0.68) : progress;
     ctx.clearRect(0, 0, width, height);
-    for (const { effect, items, lines } of layers) {
-      const { x, y, scale = 1, angle = 0, anchorX = 0, anchorY = 0 } = PANEL_LAYOUT[effect.id];
+    for (const { effect, items, lines, layout } of layers) {
+      const { x, y, scale = 1, angle = 0, anchorX = 0, anchorY = 0 } = layout;
       ctx.save();
       ctx.translate(x, y);
       if (angle) ctx.rotate(angle);
@@ -1681,7 +1689,7 @@ export function createStudioRenderer(canvas, width, height, pixelRatio = 1) {
       const visibleCount = flora ? Math.round(items.length * (0.50 - amount * 0.34)) : items.length;
       for (let i = 0; i < visibleCount; i++) {
         const item = items[i];
-        if (item.ribbon) drawAquiferSimulator(ctx, item, amount * 67);
+        if (item.ribbon) drawAquiferSimulator(ctx, item, amount * 100);
         else {
           if (effect.id === 'consumo-suolo') {
             item.color = item.rank < amount * 0.68 ? STUDIO_EFFECT_COLORS.brownfield : effect.color;

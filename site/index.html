@@ -52,19 +52,21 @@
   #projection-videos { position: fixed; inset: 0; z-index: 2; pointer-events: none; }
   #projection-audio { position: fixed; right: 20px; bottom: 20px; z-index: 4; padding: 6px 10px;
     border: 1px solid #fff; background: #000; color: #fff; font: inherit; cursor: pointer; }
-  .projection-video { position: absolute; box-sizing: border-box; width: min(31vw, 575px, calc(35vh * var(--video-ratio, 1)));
-    border: 3px solid #FF3319; overflow: hidden; visibility: hidden; }
+  .projection-video { position: absolute; box-sizing: border-box; width: min(26vw, 540px, calc(31vh * var(--video-ratio, 1)));
+    border: 3px solid #FF3319; background: #FF3319; overflow: hidden; visibility: hidden;
+    clip-path: polygon(5px 0, calc(100% - 5px) 0, 100% 5px, 100% calc(100% - 5px),
+      calc(100% - 5px) 100%, 5px 100%, 0 calc(100% - 5px), 0 5px); }
   .projection-video.playing { visibility: visible;
     animation: projection-video-open 230ms cubic-bezier(.16, 1, .3, 1) both; }
   .projection-video[data-slot="1"] { left: 4%; top: 7%; }
-  .projection-video[data-slot="2"] { left: 30%; top: 45%; }
+  .projection-video[data-slot="2"] { left: 6%; top: 48%; }
   .projection-video[data-slot="3"] { right: 4%; top: 6%; }
-  .projection-video[data-slot="4"] { right: 4%; top: 57%; }
+  .projection-video[data-slot="4"] { right: 6%; top: 53%; }
   .projection-video :is(video, img) { display: block; width: 100%; height: auto; }
   @keyframes projection-video-open {
-    from { opacity: 0; clip-path: inset(49% 0); }
+    from { opacity: 0; transform: scaleY(0.03); }
     8% { opacity: 1; }
-    to { opacity: 1; clip-path: inset(0); }
+    to { opacity: 1; transform: scaleY(1); }
   }
   @media (prefers-reduced-motion: reduce) {
     .projection-video.playing { animation-duration: 1ms; }

@@ -20,6 +20,21 @@ const TYPES = {
 const clients = new Set();
 let lastState = null;
 
+const projectionLocks = {
+  round: { active: new Set(), waiting: [] },
+  audio: { active: new Set(), waiting: [] },
+};
+
+function grantProjectionLocks(lock) {
+  while (lock.waiting.length) {
+    const next = lock.waiting[0];
+    if (lock.active.size && (!next.shared || [...lock.active].some((entry) => !entry.shared))) return;
+    lock.waiting.shift();
+    lock.active.add(next);
+    next.response.write('event: grant\ndata: ok\n\n');
+  }
+}
+
 function broadcast(msg) {
   const data = `data: ${JSON.stringify(msg)}\n\n`;
   for (const res of clients) res.write(data);
@@ -28,7 +43,26 @@ function broadcast(msg) {
 http.createServer((req, res) => {
   const url = new URL(req.url, 'http://x');
 
-  if (url.pathname === '/api/ping') { res.writeHead(200); return res.end('ok'); }
+  if (url.pathname === '/api/ping') { res.writeHead(200, { 'X-Projection-Locks': '1' }); return res.end('ok'); }
+
+  if (url.pathname === '/api/projection-lock' && req.method === 'GET') {
+    const name = url.searchParams.get('name');
+    if (!Object.hasOwn(projectionLocks, name)) { res.writeHead(400); return res.end(); }
+    const lock = projectionLocks[name];
+    const entry = { response: res, shared: name === 'round' && url.searchParams.get('mode') === 'shared' };
+    res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', 'X-Accel-Buffering': 'no' });
+    res.write(': waiting\n\n');
+    const heartbeat = setInterval(() => res.write(': heartbeat\n\n'), 10000);
+    res.on('close', () => {
+      clearInterval(heartbeat);
+      lock.active.delete(entry);
+      lock.waiting = lock.waiting.filter((item) => item !== entry);
+      grantProjectionLocks(lock);
+    });
+    lock.waiting.push(entry);
+    grantProjectionLocks(lock);
+    return;
+  }
 
   if (url.pathname === '/api/events') {
     res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });

@@ -64,6 +64,7 @@ document.getElementById('start').addEventListener('click', () => {
   instructionsVideo.currentTime = 0;
   instructionsVideo.play().catch(openControls);
 });
+document.getElementById('skip-instructions').addEventListener('click', openControls);
 instructionsVideo.addEventListener('ended', openControls);
 instructionsVideo.addEventListener('error', openControls);
 document.getElementById('restart').addEventListener('click', (e) => { e.stopPropagation(); reset(); });
