@@ -211,7 +211,7 @@ const RENDER_ORDER_IDS = [
   'posti-di-lavoro', 'flora-fauna', 'pressione-rete', 'tralicci', 'comunita'
 ];
 
-const state = { variation: 42, categoryScales: { salute: 1.62, economia: 1.36, energia: 1.36, ambiente: 1.36 } };
+const state = { variation: 42, categoryScales: { salute: 1.76, economia: 1.48, energia: 1.48, ambiente: 1.48 } };
 
 function createRNG(seed) {
   let a = seed >>> 0;

@@ -22,7 +22,7 @@ let lastState = null;
 
 const projectionLocks = {
   round: { active: new Set(), waiting: [] },
-  audio: { active: new Set(), waiting: [] },
+  audio: { active: new Set(), waiting: [], readyAt: 0 },
 };
 
 function grantProjectionLocks(lock) {
@@ -31,7 +31,6 @@ function grantProjectionLocks(lock) {
     if (lock.active.size && (!next.shared || [...lock.active].some((entry) => !entry.shared))) return;
     lock.waiting.shift();
     lock.active.add(next);
-    next.response.write('event: grant\ndata: ok\n\n');
   }
 }
 
@@ -43,25 +42,41 @@ function broadcast(msg) {
 http.createServer((req, res) => {
   const url = new URL(req.url, 'http://x');
 
-  if (url.pathname === '/api/ping') { res.writeHead(200, { 'X-Projection-Locks': '1' }); return res.end('ok'); }
+  if (url.pathname === '/api/ping') { res.writeHead(200, { 'X-Projection-Locks': '2' }); return res.end('ok'); }
 
-  if (url.pathname === '/api/projection-lock' && req.method === 'GET') {
-    const name = url.searchParams.get('name');
-    if (!Object.hasOwn(projectionLocks, name)) { res.writeHead(400); return res.end(); }
+  if (url.pathname === '/api/projection-lock' && req.method === 'POST') {
+    const { name, id, action, mode, order } = Object.fromEntries(url.searchParams);
+    if (!Object.hasOwn(projectionLocks, name) || !id || id.length > 100 ||
+        !['acquire', 'renew', 'release'].includes(action)) {
+      res.writeHead(400);
+      return res.end();
+    }
     const lock = projectionLocks[name];
-    const entry = { response: res, shared: name === 'round' && url.searchParams.get('mode') === 'shared' };
-    res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', 'X-Accel-Buffering': 'no' });
-    res.write(': waiting\n\n');
-    const heartbeat = setInterval(() => res.write(': heartbeat\n\n'), 10000);
-    res.on('close', () => {
-      clearInterval(heartbeat);
+    const now = Date.now();
+    for (const entry of lock.active) {
+      if (entry.expires <= now) lock.active.delete(entry);
+    }
+    lock.waiting = lock.waiting.filter((entry) => entry.expires > now);
+    let entry = [...lock.active, ...lock.waiting].find((item) => item.id === id);
+    if (action === 'release') {
       lock.active.delete(entry);
       lock.waiting = lock.waiting.filter((item) => item !== entry);
-      grantProjectionLocks(lock);
-    });
-    lock.waiting.push(entry);
-    grantProjectionLocks(lock);
-    return;
+    } else if (action === 'acquire' && !entry) {
+      entry = { id, shared: name === 'round' && mode === 'shared',
+        order: Math.max(0, Math.min(2, Number(order) || 0)) };
+      if (name === 'audio' && !lock.active.size && !lock.waiting.length) lock.readyAt = now + 1000;
+      lock.waiting.push(entry);
+      if (name === 'audio') lock.waiting.sort((a, b) => a.order - b.order);
+    }
+    if (entry && action !== 'release') entry.expires = now + 20000;
+    if (!lock.readyAt || lock.readyAt <= now) grantProjectionLocks(lock);
+    res.writeHead(200, { 'Cache-Control': 'no-store' });
+    return res.end(lock.active.has(entry) ? 'granted' : 'waiting');
+  }
+
+  if (url.pathname === '/api/state') {
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+    return res.end(JSON.stringify(lastState));
   }
 
   if (url.pathname === '/api/events') {

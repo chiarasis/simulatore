@@ -2,9 +2,9 @@
 // Ogni vista indica il peso del centro abitato rispetto al data center e la larghezza in unità della scena.
 export const PROJECTIONS = {
   salute: [[0, 'Calore', 0, 0.29, 1, 0.028], [1, 'Rumore', 0, 0.29, 0, 0.022], [2, 'Emissioni', 0.1, 0.33, 2, 0.035]],
-  ambiente: [[3, 'Consumo di suolo', 0.30, 0.38], [4, 'Flora e fauna', 0.27, 0.37], [5, 'Falda', 0.35, 0.43]],
-  economia: [[6, 'Posti di lavoro', 0, 0.21], [7, 'Movimento della comunità', 0.55, 0.46], [8, 'Svalutazione immobiliare', 1, 0.30]],
-  energia: [[9, 'Pressione sulle case', 1, 0.30], [10, 'Bollette', 1, 0.28], [11, 'Tralicci', 0.35, 0.45]],
+  ambiente: [[3, 'Consumo di suolo', 0.30, 0.38], [5, 'Falda', 0.35, 0.43, 2], [4, 'Flora e fauna', 0.27, 0.37, 1]],
+  economia: [[8, 'Svalutazione immobiliare', 1, 0.30, 2], [7, 'Movimento della comunità', 0.55, 0.46], [6, 'Posti di lavoro', 0, 0.21, 0]],
+  energia: [[11, 'Tralicci', 0.35, 0.45, 2], [9, 'Pressione sulle case', 1, 0.30, 0], [10, 'Bollette', 1, 0.28, 1]],
 };
 
 export function projectionFromSearch(search) {

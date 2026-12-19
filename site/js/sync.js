@@ -5,9 +5,11 @@ const ID = Math.random().toString(36).slice(2);
 
 export function createSync(onMessage) {
   const seen = new Set();
+  let receivedState = false;
   const handle = (msg) => {
     if (!msg || msg.from === ID) return;
     if (msg.id) { if (seen.has(msg.id)) return; seen.add(msg.id); if (seen.size > 500) seen.clear(); }
+    if (msg.type === 'state' || msg.type === 'reset') receivedState = true;
     onMessage(msg);
   };
 
@@ -19,9 +21,35 @@ export function createSync(onMessage) {
   if (!location.hostname.endsWith('.github.io')) {
     fetch('api/ping').then(async (r) => {
       if (!r.ok || await r.text() !== 'ok') return;
-      const es = new EventSource('api/events');
-      es.onmessage = (e) => { try { handle(JSON.parse(e.data)); } catch (err) { /* ignore */ } };
       server = true;
+      const lifetime = new AbortController();
+      window.addEventListener('pagehide', () => lifetime.abort(), { once: true });
+      // Una sola connessione SSE per browser lascia spazio al caricamento dei media.
+      const shareStream = bc && navigator.locks;
+      function receive() {
+        return new Promise((resolve) => {
+          if (lifetime.signal.aborted) { resolve(); return; }
+          const es = new EventSource('api/events');
+          es.onmessage = (e) => {
+            try {
+              const message = JSON.parse(e.data);
+              handle(message);
+              if (shareStream) bc.postMessage(message);
+            } catch (err) { /* ignore */ }
+          };
+          lifetime.signal.addEventListener('abort', () => {
+            es.close();
+            resolve();
+          }, { once: true });
+        });
+      }
+      if (shareStream) {
+        fetch('api/state', { cache: 'no-store', signal: lifetime.signal })
+          .then((response) => response.ok && response.json())
+          .then((message) => { if (!receivedState) handle(message); }).catch(() => {});
+        return navigator.locks.request('clouded-events:' + basePath, { signal: lifetime.signal }, receive);
+      }
+      return receive();
     }).catch(() => {});
   }
 

@@ -20,14 +20,14 @@ html, body { margin: 0; height: 100%; background: var(--paper); overflow: hidden
 .btn:not(:disabled):active { transform: translateY(1px); }
 
 /* ── Pannello di controllo ───────────────────────────────────────── */
-.control { background: #efefef; }
+.control, .result { background: #f1f1f1; }
 #panel-effects { position: absolute; top: 0; right: 0; width: 100%; height: 855px; pointer-events: none; }
 .control header { position: absolute; left: 260px; top: 43px; }
 .control header p { margin: 0; font-size: 24px; line-height: 1.07; font-weight: 400; }
 
 .cat { position: absolute; left: 260px; width: 710px; height: 132px; }
 .cat .label { position: absolute; left: 3px; top: 0; padding: 3px 10px 4px; border: 3px solid var(--red);
-  border-radius: 4px; color: var(--red); background: #efefef; font-size: 22px; line-height: 1; }
+  border-radius: 4px; color: var(--red); background: #f1f1f1; font-size: 22px; line-height: 1; }
 .cat .question { position: absolute; left: 0; top: 43px; width: 100%; font-size: 32px;
   line-height: 1.05; letter-spacing: -.035em; font-weight: 400; }
 .cat .hit { position: absolute; left: -21px; width: 753px; top: 84px; height: 50px; cursor: pointer; touch-action: none; }
@@ -59,9 +59,10 @@ html, body { margin: 0; height: 100%; background: var(--paper); overflow: hidden
   list-style: none; font-size: 21px; line-height: 1.23; text-transform: uppercase; }
 #result-levels li::before { content: ''; display: inline-block; vertical-align: 2px; margin-right: 14px;
   width: 11px; height: 11px; background: var(--red); border-radius: 2px; transform: rotate(45deg); }
-#result-model { position: absolute; left: 148px; top: 262px; width: 934px; height: 391px; border: 0; }
+#result-model { position: absolute; left: 148px; top: 262px; width: 934px; height: 391px; border: 0; touch-action: none; cursor: grab; }
+#result-model:active { cursor: grabbing; }
 #result-loading { position: absolute; top: 435px; width: 100%; text-align: center; }
-.result-share { position: absolute; left: 64px; top: 675px; display: flex; align-items: center; gap: 23px; }
+.result-share { position: absolute; left: 64px; top: 675px; display: flex; align-items: flex-start; gap: 23px; }
 .result-share p { width: 218px; margin: 0 0 18px; font-size: 19px; line-height: 1.25; }
 .result-url { color: var(--ink); font-size: 17px; }
-.btn.finish { position: absolute; top: 711px; right: 65px; width: 127px; height: 72px; font-size: 30px; }
+.btn.finish { position: absolute; top: 711px; right: 65px; width: 185px; height: 72px; font-size: 30px; }

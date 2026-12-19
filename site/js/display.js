@@ -126,7 +126,7 @@ function applyState(msg) {
     document.getElementById('effect-description').textContent =
       CATEGORIES[projection.category].scenarios[level].bullets[projection.bullet];
     projectionVideoLevel = level + 1;
-    if (projectionReady) showProjectionVideos(projection.effect, projectionVideoLevel);
+    if (projectionReady) showProjectionVideos(projection.effect, projectionVideoLevel, projection.slot);
   }
   CAT_KEYS.forEach((k, i) => {
     target.setComponent(i, Math.max(0, Math.min(3, +(msg.steps && msg.steps[k]) || 0)));
@@ -252,7 +252,7 @@ loadPaths().then(async (tdata) => {
   setTimeout(() => {
     loader.classList.add('done');
     projectionReady = true;
-    if (projection) showProjectionVideos(projection.effect, projectionVideoLevel);
+    if (projection) showProjectionVideos(projection.effect, projectionVideoLevel, projection.slot);
   }, 150);
 }).catch((err) => {
   console.error(err);
