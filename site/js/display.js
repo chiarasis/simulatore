@@ -166,6 +166,22 @@ if (projector) {
 } else if (!projection) {
   const service = document.getElementById('map-service');
   const dialog = document.getElementById('projection-links');
+  const darkMap = document.getElementById('dark-map');
+  const backgroundPreference = 'clouded-map-dark-background';
+  function updateMapBackground() {
+    document.documentElement.classList.toggle('dark-map', darkMap.checked);
+    renderer.setClearColor(darkMap.checked ? '#181818' : '#ecece8');
+  }
+  try {
+    darkMap.checked = localStorage.getItem(backgroundPreference) === '1';
+  } catch { /* La preferenza resta disponibile per questa pagina. */ }
+  updateMapBackground();
+  darkMap.addEventListener('change', () => {
+    updateMapBackground();
+    try {
+      localStorage.setItem(backgroundPreference, darkMap.checked ? '1' : '0');
+    } catch { /* La preferenza resta disponibile per questa pagina. */ }
+  });
   service.hidden = false;
   for (const key of ORDER) {
     const button = document.createElement('button');
